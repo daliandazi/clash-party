@@ -35,7 +35,13 @@
     "build:mac": "electron-vite build && electron-builder --publish never --mac",
     "build:mac:dev": "pnpm run prepare:dev && electron-vite build && electron-builder --publish never --mac",
     "build:linux": "electron-vite build && electron-builder --publish never --linux",
-    "build:linux:dev": "pnpm run prepare:dev && electron-vite build && electron-builder --publish never --linux"
+    "build:linux:dev": "pnpm run prepare:dev && electron-vite build && electron-builder --publish never --linux",
+    "dev:fe": "vite --config vite.config.ts",
+    "build:fe": "vite build --config vite.config.ts",
+    "build:node": "tsx src/node-backend/build.ts && bun build --compile dist/node-backend/index.cjs --outfile dist/node-backend/node-backend",
+    "build:sidecar": "pnpm run build:node && cp dist/node-backend/node-backend src-tauri/sidecar/node-backend-aarch64-apple-darwin && cp extra/sidecar/mihomo src-tauri/sidecar/mihomo-aarch64-apple-darwin && cp extra/sidecar/mihomo-smart src-tauri/sidecar/mihomo-smart-aarch64-apple-darwin && chmod +x src-tauri/sidecar/*-aarch64-apple-darwin",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
@@ -126,7 +132,8 @@
     "validator": "^13.15.35",
     "vite": "^7.3.5",
     "vite-plugin-monaco-editor": "^1.1.0",
-    "vitest": "4.1.10"
+    "vitest": "4.1.10",
+    "@tauri-apps/cli": "^2"
   },
   "packageManager": "pnpm@11.8.0"
 }

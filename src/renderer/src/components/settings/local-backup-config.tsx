@@ -3,6 +3,7 @@ import { toast } from '@renderer/components/base/toast'
 import { Button, useDisclosure } from '@heroui/react'
 import { exportLocalBackup, importLocalBackup, restartCore } from '@renderer/utils/ipc'
 import { useTranslation } from 'react-i18next'
+import { send as ipcSend } from '../../utils/bridge'
 import SettingItem from '../base/base-setting-item'
 import SettingCard from '../base/base-setting-card'
 import BaseConfirmModal from '../base/base-confirm-modal'
@@ -35,11 +36,11 @@ const LocalBackupConfig: React.FC = () => {
     try {
       const success = await importLocalBackup()
       if (success) {
-        window.electron.ipcRenderer.send('updateAppConfig')
-        window.electron.ipcRenderer.send('updateTrayMenu')
-        window.electron.ipcRenderer.send('appConfigUpdated')
-        window.electron.ipcRenderer.send('controledMihomoConfigUpdated')
-        window.electron.ipcRenderer.send('profileConfigUpdated')
+        ipcSend('updateAppConfig')
+        ipcSend('updateTrayMenu')
+        ipcSend('appConfigUpdated')
+        ipcSend('controledMihomoConfigUpdated')
+        ipcSend('profileConfigUpdated')
 
         try {
           await restartCore()

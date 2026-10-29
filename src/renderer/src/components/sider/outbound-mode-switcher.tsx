@@ -4,6 +4,7 @@ import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-c
 import { useGroups } from '@renderer/hooks/use-groups'
 import { mihomoCloseAllConnections, patchMihomoConfig, updateTrayIcon } from '@renderer/utils/ipc'
 import { useTranslation } from 'react-i18next'
+import { send as ipcSend } from '../../utils/bridge'
 
 interface Props {
   iconOnly?: boolean
@@ -26,7 +27,7 @@ const OutboundModeSwitcher: React.FC<Props> = ({ iconOnly }: Props) => {
       await mihomoCloseAllConnections()
     }
     mutateGroups()
-    window.electron.ipcRenderer.send('updateTrayMenu')
+    ipcSend('updateTrayMenu')
     await updateTrayIcon()
   }
 

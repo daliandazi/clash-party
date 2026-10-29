@@ -262,6 +262,8 @@
   "mihomo.error.coreStartFailed": "Ошибка запуска ядра",
   "mihomo.error.profileCheckFailed": "Проверка профиля не удалась",
   "mihomo.error.externalControllerListenError": "Ошибка прослушивания внешнего контроллера",
+  "mihomo.error.coreNotRunning": "Ядро не запущено, невозможно включить системный прокси",
+  "mihomo.error.mixedPortUnavailable": "Ядру не удалось прослушивать порт {{port}} (возможно, он занят другой программой). Системный прокси не включён",
   "mihomo.findProcess": "Поиск процесса",
   "mihomo.selectFindProcessMode": "Выберите режим поиска процесса",
   "mihomo.strict": "Авто",

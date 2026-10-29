@@ -13,6 +13,7 @@ import { MdTag } from 'react-icons/md'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from 'next-themes'
 import { calcTraffic } from '@renderer/utils/calc'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../../utils/bridge'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -265,9 +266,9 @@ const NetworkTopologyCard: React.FC = () => {
       const info = args[0] as IMihomoConnectionsInfo
       setConnections(info.connections ?? [])
     }
-    window.electron.ipcRenderer.on('mihomoConnections', handler)
+    ipcOn('mihomoConnections', handler)
     return () => {
-      window.electron.ipcRenderer.removeListener('mihomoConnections', handler)
+      ipcRemoveListener('mihomoConnections', handler)
     }
   }, [isPaused])
 

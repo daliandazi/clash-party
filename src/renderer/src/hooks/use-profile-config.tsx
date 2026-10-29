@@ -9,6 +9,7 @@ import {
   setProfileConfig as set,
   updateProfileItem as update
 } from '@renderer/utils/ipc'
+import { send as ipcSend } from '../utils/bridge'
 import { createConfigContext } from './create-config-context'
 
 const { Provider, useConfig } = createConfigContext<IProfileConfig>({
@@ -53,7 +54,7 @@ const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ childr
         } finally {
           mutate()
           if (updateTray) {
-            window.electron.ipcRenderer.send('updateTrayMenu')
+            ipcSend('updateTrayMenu')
           }
         }
       },
@@ -113,7 +114,7 @@ const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ childr
 
       if (config) {
         mutate({ ...config, current: id }, false)
-        window.electron.ipcRenderer.send('updateTrayMenu')
+        ipcSend('updateTrayMenu')
       }
 
       targetProfileId.current = id

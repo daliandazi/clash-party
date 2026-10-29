@@ -6,8 +6,7 @@ import {
   patchAppConfig,
   patchControledMihomoConfig
 } from '../config'
-import { triggerSysProxy } from '../sys/sysproxy'
-import { quitWithoutCore } from '../core/manager'
+import { quitWithoutCore, triggerSysProxyChecked } from '../core/manager'
 import i18next from '../../shared/i18n'
 import { floatingWindow, triggerFloatingWindow } from './floatingWindow'
 import { copyEnv, updateTrayIcon } from './tray'
@@ -40,7 +39,7 @@ export async function registerShortcut(
           sysProxy: { enable }
         } = await getAppConfig()
         try {
-          await triggerSysProxy(!enable)
+          await triggerSysProxyChecked(!enable)
           await patchAppConfig({ sysProxy: { enable: !enable } })
           new Notification({
             title: i18next.t(

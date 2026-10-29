@@ -1,6 +1,7 @@
 import React, { createContext, useContext, ReactNode } from 'react'
 import useSWR from 'swr'
 import { mihomoRules } from '@renderer/utils/ipc'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 interface RulesContextType {
   rules: IMihomoRulesInfo | undefined
@@ -19,9 +20,9 @@ export const RulesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const handler = (): void => {
       mutate()
     }
-    window.electron.ipcRenderer.on('rulesUpdated', handler)
+    ipcOn('rulesUpdated', handler)
     return (): void => {
-      window.electron.ipcRenderer.removeListener('rulesUpdated', handler)
+      ipcRemoveListener('rulesUpdated', handler)
     }
   }, [mutate])
 

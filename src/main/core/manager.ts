@@ -31,6 +31,7 @@ import { startMonitor } from '../resolve/trafficMonitor'
 import { ensureRuntimeFiles, safeShowErrorBox } from '../utils/init'
 import { parseAgeSecretKeys } from '../utils/age'
 import i18next from '../../shared/i18n'
+import { DEFAULT_MIHOMO_PORTS } from '../../shared/appConfig'
 import { managerLogger } from '../utils/logger'
 import { createCoreLogWritableStream } from '../utils/logFile'
 import {
@@ -60,6 +61,7 @@ import {
   verifyProcessOwner
 } from './process'
 import { setPublicDNS, recoverDNS } from './dns'
+import { triggerSysProxy } from '../sys/sysproxy'
 
 // 重新导出权限相关函数
 export {
@@ -549,13 +551,47 @@ function spawnCoreProcess(config: CoreConfig): ChildProcess {
   }
 
   if (!detached) {
-    const stdout = createCoreLogWritableStream(coreLogPath)
-    const stderr = createCoreLogWritableStream(coreLogPath)
-    proc.stdout?.pipe(stdout)
-    proc.stderr?.pipe(stderr)
+    const fileOut = createCoreLogWritableStream(coreLogPath)
+    const fileErr = createCoreLogWritableStream(coreLogPath)
+    // 不用 pipe()——pipe 会消费 stdout 使 setupCoreListeners 的 data 监听器收不到数据
+    // 改为手动 on('data')，同时写文件和保留 data 事件
+    proc.stdout?.on('data', (chunk: Buffer) => fileOut.write(chunk))
+    proc.stderr?.on('data', (chunk: Buffer) => fileErr.write(chunk))
+    proc.stdout?.on('end', () => fileOut.end())
+    proc.stderr?.on('end', () => fileErr.end())
   }
 
   return proc
+}
+
+// 让内核监听 expectedPort：运行时端口不符（如被占用后为 0）就 PATCH 重绑，返回最终端口。
+// 直接用 axios 而非 patchMihomoConfig，避免触发 restartCore 逻辑
+async function bindMixedPort(
+  expectedPort: number,
+  maxRetries: number,
+  baseDelayMs: number
+): Promise<number | undefined> {
+  for (let attempt = 1; ; attempt++) {
+    const { 'mixed-port': actualPort } = await getMihomoRuntimeConfig()
+    if (actualPort === expectedPort) {
+      if (attempt > 1) {
+        managerLogger.info(`mixed-port ${expectedPort} bound successfully on attempt ${attempt}`)
+      }
+      return actualPort
+    }
+    if (attempt > maxRetries) return actualPort
+
+    managerLogger.warn(
+      `mixed-port mismatch: expected ${expectedPort}, got ${actualPort} (attempt ${attempt}/${maxRetries})`
+    )
+    await new Promise((r) => setTimeout(r, baseDelayMs * attempt))
+    try {
+      const instance = await getAxios()
+      await instance.patch('/configs', { 'mixed-port': expectedPort })
+    } catch (e) {
+      managerLogger.warn(`PATCH mixed-port failed on attempt ${attempt}:`, e)
+    }
+  }
 }
 
 // 验证 mixed-port 是否绑定成功，失败时重试 PATCH
@@ -565,42 +601,36 @@ async function verifyPortBinding(): Promise<void> {
   if (!expectedPort) return
 
   const MAX_RETRIES = 3
-  const BASE_DELAY_MS = 1000
-
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    const runtimeConfig = await getMihomoRuntimeConfig()
-    const actualPort = runtimeConfig['mixed-port']
-
-    if (actualPort === expectedPort) {
-      if (attempt > 1) {
-        managerLogger.info(`mixed-port ${expectedPort} bound successfully on attempt ${attempt}`)
-      }
-      return
-    }
-
-    managerLogger.warn(
-      `mixed-port mismatch: expected ${expectedPort}, got ${actualPort} (attempt ${attempt}/${MAX_RETRIES})`
-    )
-
-    await new Promise((r) => setTimeout(r, BASE_DELAY_MS * attempt))
-
-    try {
-      // 直接用 axios 而非 patchMihomoConfig，避免触发 restartCore 逻辑
-      const instance = await getAxios()
-      await instance.patch('/configs', { 'mixed-port': expectedPort })
-    } catch (e) {
-      managerLogger.warn(`PATCH mixed-port failed on attempt ${attempt}:`, e)
-    }
-  }
-
-  // 最终检查
-  const finalConfig = await getMihomoRuntimeConfig()
-  if (finalConfig['mixed-port'] !== expectedPort) {
+  const actualPort = await bindMixedPort(expectedPort, MAX_RETRIES, 1000)
+  if (actualPort !== expectedPort) {
     managerLogger.error(
       `Failed to bind mixed-port ${expectedPort} after ${MAX_RETRIES} retries, ` +
-        `current port: ${finalConfig['mixed-port']}. System proxy may not work.`
+        `current port: ${actualPort}. System proxy may not work.`
     )
   }
+}
+
+// 开启系统代理前调用：内核没在 mixed-port 上监听时，系统代理会指向一个死端口导致断网，
+// 必须如实报错而不是假装成功
+export async function ensureMixedPortListening(): Promise<void> {
+  const { 'mixed-port': expectedPort = DEFAULT_MIHOMO_PORTS.mixed } =
+    await getControledMihomoConfig()
+
+  let actualPort: number | undefined
+  try {
+    actualPort = await bindMixedPort(expectedPort, 2, 300)
+  } catch (e) {
+    managerLogger.warn('Failed to query core runtime config', e)
+    throw new Error(i18next.t('mihomo.error.coreNotRunning'))
+  }
+  if (actualPort !== expectedPort) {
+    throw new Error(i18next.t('mihomo.error.mixedPortUnavailable', { port: expectedPort }))
+  }
+}
+
+export async function triggerSysProxyChecked(enable: boolean): Promise<void> {
+  if (enable) await ensureMixedPortListening()
+  await triggerSysProxy(enable)
 }
 
 // 设置核心进程事件监听

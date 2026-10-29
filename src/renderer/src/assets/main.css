@@ -68,10 +68,17 @@
 
 /* ═══ 基础 ═══════════════════════════════════════════════════════ */
 * {
+  -webkit-user-select: none;
   user-select: none;
 }
 
+img,
+a {
+  -webkit-user-drag: none;
+}
+
 .select-text {
+  -webkit-user-select: text !important;
   user-select: text !important;
 }
 

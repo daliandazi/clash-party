@@ -260,6 +260,8 @@
   "mihomo.error.coreStartFailed": "راه‌اندازی هسته با خطا مواجه شد",
   "mihomo.error.profileCheckFailed": "بررسی پروفایل با خطا مواجه شد",
   "mihomo.error.externalControllerListenError": "خطا در گوش‌دادن به کنترل‌کننده خارجی",
+  "mihomo.error.coreNotRunning": "هسته در حال اجرا نیست، امکان فعال‌سازی پروکسی سیستم وجود ندارد",
+  "mihomo.error.mixedPortUnavailable": "هسته نتوانست روی پورت {{port}} گوش دهد (ممکن است برنامه دیگری از آن استفاده کند). پروکسی سیستم فعال نشد",
   "mihomo.findProcess": "یافتن فرآیند",
   "mihomo.selectFindProcessMode": "انتخاب حالت یافتن فرآیند",
   "mihomo.strict": "خودکار",

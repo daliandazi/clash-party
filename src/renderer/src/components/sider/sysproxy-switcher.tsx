@@ -10,6 +10,7 @@ import React from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useTranslation } from 'react-i18next'
+import { send as ipcSend } from '../../utils/bridge'
 
 interface Props {
   iconOnly?: boolean
@@ -48,8 +49,8 @@ const SysproxySwitcher: React.FC<Props> = (props) => {
       await patchAppConfig({ sysProxy: { enable } })
       await triggerSysProxy(enable)
 
-      window.electron.ipcRenderer.send('updateFloatingWindow')
-      window.electron.ipcRenderer.send('updateTrayMenu')
+      ipcSend('updateFloatingWindow')
+      ipcSend('updateTrayMenu')
     } catch (e) {
       await patchAppConfig({ sysProxy: { enable: previousState } })
       // 回滚图标

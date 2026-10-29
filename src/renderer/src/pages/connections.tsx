@@ -40,6 +40,7 @@ import { saveIconToCache, getIconFromCache } from '@renderer/utils/icon-cache'
 import { cropAndPadTransparent } from '@renderer/utils/image'
 import { platform } from '@renderer/utils/init'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 let cachedConnections: IMihomoConnectionDetail[] = []
 const MAX_QUEUE_SIZE = 100
@@ -447,11 +448,11 @@ const Connections: React.FC = () => {
     }
 
     if (!isPaused) {
-      window.electron.ipcRenderer.on('mihomoConnections', handler)
+      ipcOn('mihomoConnections', handler)
     }
 
     return (): void => {
-      window.electron.ipcRenderer.removeListener('mihomoConnections', handler)
+      ipcRemoveListener('mihomoConnections', handler)
     }
   }, [isPaused])
 

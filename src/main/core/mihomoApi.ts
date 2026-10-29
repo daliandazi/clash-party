@@ -208,7 +208,7 @@ export async function mihomoVersion(): Promise<IMihomoVersion> {
 // 获取核心实际运行时配置（包含端口绑定状态等）
 export async function getMihomoRuntimeConfig(): Promise<Partial<IMihomoConfig>> {
   const instance = await getAxios()
-  return (await instance.get('/configs')).data
+  return await instance.get('/configs')
 }
 
 export const patchMihomoConfig = async (patch: Partial<IMihomoConfig>): Promise<void> => {

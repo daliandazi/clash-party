@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { showError } from '@renderer/utils/error-display'
 import useSWR from 'swr'
 import { getControledMihomoConfig, patchControledMihomoConfig as patch } from '@renderer/utils/ipc'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 interface ControledMihomoConfigContextType {
   controledMihomoConfig: Partial<IMihomoConfig> | undefined
@@ -35,9 +36,9 @@ export const ControledMihomoConfigProvider: React.FC<{ children: ReactNode }> = 
     const handler = (): void => {
       mutateControledMihomoConfig()
     }
-    window.electron.ipcRenderer.on('controledMihomoConfigUpdated', handler)
+    ipcOn('controledMihomoConfigUpdated', handler)
     return (): void => {
-      window.electron.ipcRenderer.removeListener('controledMihomoConfigUpdated', handler)
+      ipcRemoveListener('controledMihomoConfigUpdated', handler)
     }
   }, [mutateControledMihomoConfig])
 

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, ReactNode } from 'react'
 import useSWR, { KeyedMutator } from 'swr'
 import { mihomoGroups } from '@renderer/utils/ipc'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 interface GroupsContextType {
   groups: IMihomoMixedGroup[] | undefined
@@ -30,9 +31,9 @@ export const GroupsProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     const handler = (): void => {
       mutate()
     }
-    window.electron.ipcRenderer.on('groupsUpdated', handler)
+    ipcOn('groupsUpdated', handler)
     return (): void => {
-      window.electron.ipcRenderer.removeListener('groupsUpdated', handler)
+      ipcRemoveListener('groupsUpdated', handler)
     }
   }, [mutate])
 

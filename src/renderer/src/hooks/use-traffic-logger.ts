@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { db, type DataUsageLog } from '@renderer/utils/db'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 const FLUSH_DELAY_MS = 5000
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000
@@ -161,10 +162,10 @@ export function useTrafficLogger(enabled = true): void {
       if (hasDeltas) scheduleFlush()
     }
 
-    window.electron.ipcRenderer.on('mihomoConnections', handler)
+    ipcOn('mihomoConnections', handler)
 
     return (): void => {
-      window.electron.ipcRenderer.removeListener('mihomoConnections', handler)
+      ipcRemoveListener('mihomoConnections', handler)
       runIdRef.current += 1
       resetRuntimeState()
     }

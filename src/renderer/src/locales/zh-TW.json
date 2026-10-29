@@ -271,6 +271,8 @@
   "mihomo.error.coreStartFailed": "內核啟動出錯",
   "mihomo.error.profileCheckFailed": "配置檢查失敗",
   "mihomo.error.externalControllerListenError": "外部控制監聽錯誤",
+  "mihomo.error.coreNotRunning": "核心未執行，無法開啟系統代理",
+  "mihomo.error.mixedPortUnavailable": "核心未能監聽連接埠 {{port}}（可能被其他程式佔用），已取消開啟系統代理",
   "mihomo.findProcess": "查找進程",
   "mihomo.selectFindProcessMode": "選擇進程查找模式",
   "mihomo.strict": "自動",

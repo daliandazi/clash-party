@@ -9,6 +9,7 @@ import { CSS } from '@dnd-kit/utilities'
 import React from 'react'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { useTranslation } from 'react-i18next'
+import { send as ipcSend, invoke as ipcInvoke, platform as ipcPlatform } from '../../utils/bridge'
 
 interface Props {
   iconOnly?: boolean
@@ -42,26 +43,20 @@ const TunSwitcher: React.FC<Props> = (props) => {
     if (enable) {
       try {
         // 检查内核权限
-        const hasPermissions = await window.electron.ipcRenderer.invoke(
-          'checkMihomoCorePermissions'
-        )
+        const hasPermissions = await ipcInvoke('checkMihomoCorePermissions')
 
         if (!hasPermissions) {
-          if (window.electron.process.platform === 'win32') {
-            const confirmed = await window.electron.ipcRenderer.invoke('showTunPermissionDialog')
+          if (ipcPlatform === 'win32') {
+            const confirmed = await ipcInvoke('showTunPermissionDialog')
             if (confirmed) {
               try {
                 const notification = new Notification(t('tun.permissions.restarting'))
-                await window.electron.ipcRenderer.invoke('restartAsAdmin')
+                await ipcInvoke('restartAsAdmin')
                 notification.close()
                 return
               } catch (error) {
                 console.error('Failed to restart as admin:', error)
-                await window.electron.ipcRenderer.invoke(
-                  'showErrorDialog',
-                  t('tun.permissions.failed'),
-                  String(error)
-                )
+                await ipcInvoke('showErrorDialog', t('tun.permissions.failed'), String(error))
                 updateTrayIconImmediate(sysProxyEnabled, false)
                 return
               }
@@ -72,14 +67,10 @@ const TunSwitcher: React.FC<Props> = (props) => {
           } else {
             // macOS/Linux下尝试自动获取权限
             try {
-              await window.electron.ipcRenderer.invoke('requestTunPermissions')
+              await ipcInvoke('requestTunPermissions')
             } catch (error) {
               console.warn('Permission grant failed:', error)
-              await window.electron.ipcRenderer.invoke(
-                'showErrorDialog',
-                t('tun.permissions.failed'),
-                String(error)
-              )
+              await ipcInvoke('showErrorDialog', t('tun.permissions.failed'), String(error))
               updateTrayIconImmediate(sysProxyEnabled, false)
               return
             }
@@ -91,16 +82,16 @@ const TunSwitcher: React.FC<Props> = (props) => {
 
       await patchControledMihomoConfig({ tun: { enable }, dns: { enable: true } })
       if (enable) {
-        const autoRunEnabled = await window.electron.ipcRenderer.invoke('checkAutoRun')
+        const autoRunEnabled = await ipcInvoke('checkAutoRun')
         if (autoRunEnabled) {
-          await window.electron.ipcRenderer.invoke('enableAutoRun')
+          await ipcInvoke('enableAutoRun')
         }
       }
     } else {
       await patchControledMihomoConfig({ tun: { enable } })
     }
-    window.electron.ipcRenderer.send('updateFloatingWindow')
-    window.electron.ipcRenderer.send('updateTrayMenu')
+    ipcSend('updateFloatingWindow')
+    ipcSend('updateTrayMenu')
   }
 
   if (iconOnly) {

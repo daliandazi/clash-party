@@ -171,10 +171,9 @@ export async function waitForCoreReady(): Promise<void> {
 }
 
 function normalizeProcessName(name: string): string {
-  return name
-    .trim()
-    .replace(/\.exe$/i, '')
-    .toLowerCase()
+  // macOS 的 `ps -o comm=` 返回可执行文件完整路径，只比较文件名部分
+  const baseName = name.trim().split(/[\\/]/).pop() ?? ''
+  return baseName.replace(/\.exe$/i, '').toLowerCase()
 }
 
 export async function verifyProcessOwner(

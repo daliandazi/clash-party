@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
+import { on as ipcOn, removeListener as ipcRemoveListener } from './utils/bridge'
 import MihomoIcon from './components/base/mihomo-icon'
 import { calcTraffic } from './utils/calc'
 import { showContextMenu, triggerMainWindow } from './utils/ipc'
@@ -55,9 +56,9 @@ const FloatingApp: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    window.electron.ipcRenderer.on('mihomoTraffic', handleTraffic)
+    ipcOn('mihomoTraffic', handleTraffic)
     return (): void => {
-      window.electron.ipcRenderer.removeListener('mihomoTraffic', handleTraffic)
+      ipcRemoveListener('mihomoTraffic', handleTraffic)
     }
   }, [handleTraffic])
 

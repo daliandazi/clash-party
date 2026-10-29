@@ -1,0 +1,10 @@
+# Rust 编译产物
+/target/
+
+# tauri build 生成的 schema
+/gen/schemas
+
+# 由 build:sidecar 从 dist/ 和 extra/sidecar/ 复制而来
+/sidecar/
+
+.DS_Store

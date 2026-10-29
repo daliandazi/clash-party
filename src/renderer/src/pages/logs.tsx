@@ -7,6 +7,7 @@ import { IoLocationSharp } from 'react-icons/io5'
 import { CgTrash } from 'react-icons/cg'
 import { useTranslation } from 'react-i18next'
 import { includesIgnoreCase } from '@renderer/utils/includes'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 const LOGS_FILTER_KEY = 'logs-filter'
 const MAX_CACHED_LOGS = 500
@@ -40,11 +41,11 @@ const onLog = (_e: unknown, ...args: unknown[]): void => {
 // Keep streaming while this page is hidden so returning users can see intervening logs.
 // The session cache is bounded by MAX_CACHED_LOGS, so stopping on unmount hurts UX
 // without providing meaningful memory savings.
-window.electron.ipcRenderer.on('mihomoLogs', onLog)
+ipcOn('mihomoLogs', onLog)
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    window.electron.ipcRenderer.removeListener('mihomoLogs', onLog)
+    ipcRemoveListener('mihomoLogs', onLog)
   })
 }
 

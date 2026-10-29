@@ -12,6 +12,7 @@ import useSWR from 'swr'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { LuCpu } from 'react-icons/lu'
 import { useTranslation } from 'react-i18next'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../../utils/bridge'
 
 interface Props {
   iconOnly?: boolean
@@ -48,10 +49,10 @@ const MihomoCoreCard: React.FC<Props> = (props) => {
       const info = args[0] as IMihomoMemoryInfo
       setMem(info.inuse)
     }
-    window.electron.ipcRenderer.on('mihomoMemory', onMemory)
+    ipcOn('mihomoMemory', onMemory)
     return (): void => {
       PubSub.unsubscribe(token)
-      window.electron.ipcRenderer.removeListener('mihomoMemory', onMemory)
+      ipcRemoveListener('mihomoMemory', onMemory)
     }
   }, [mutate])
 

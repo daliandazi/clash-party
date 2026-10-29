@@ -33,12 +33,12 @@ import {
 } from '../core/mihomoApi'
 import { mainWindow, showMainWindow, triggerMainWindow } from '../window'
 import { dataDir, logDir, mihomoCoreDir, mihomoWorkDir } from '../utils/dirs'
-import { triggerSysProxy } from '../sys/sysproxy'
 import {
   quitWithoutCore,
   checkMihomoCorePermissions,
   requestTunPermissions,
-  restartAsAdmin
+  restartAsAdmin,
+  triggerSysProxyChecked
 } from '../core/manager'
 import { trayLogger } from '../utils/logger'
 import { writeClipboardText } from '../utils/clipboard'
@@ -234,7 +234,7 @@ export const buildContextMenu = async (): Promise<Menu> => {
       click: async (item): Promise<void> => {
         const enable = item.checked
         try {
-          await triggerSysProxy(enable)
+          await triggerSysProxyChecked(enable)
           await patchAppConfig({ sysProxy: { enable } })
           mainWindow?.webContents.send('appConfigUpdated')
           floatingWindow?.webContents.send('appConfigUpdated')

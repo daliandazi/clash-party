@@ -81,9 +81,9 @@ import {
   requestTunPermissions,
   checkHighPrivilegeCore,
   showTunPermissionDialog,
-  showErrorDialog
+  showErrorDialog,
+  triggerSysProxyChecked
 } from '../core/manager'
-import { triggerSysProxy } from '../sys/sysproxy'
 import { checkUpdate, downloadAndInstallUpdate } from '../resolve/autoUpdater'
 import {
   getFilePath,
@@ -307,7 +307,7 @@ const asyncHandlers: Record<string, AsyncFn> = {
   startMonitor,
   quitWithoutCore,
   // System
-  triggerSysProxy,
+  triggerSysProxy: triggerSysProxyChecked,
   checkTunPermissions,
   grantTunPermissions,
   manualGrantCorePermition,

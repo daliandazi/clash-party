@@ -40,6 +40,7 @@ import { includesIgnoreCase } from '@renderer/utils/includes'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import { useTranslation } from 'react-i18next'
 import { HiOutlineAdjustmentsHorizontal } from 'react-icons/hi2'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 const GROUP_EXPAND_STATE_KEY = 'proxy_group_expand_state'
 const EMPTY_GROUPS: IMihomoMixedGroup[] = []
@@ -187,9 +188,9 @@ const Proxies: React.FC = () => {
     const handler = (_event: unknown, nextState: unknown): void => {
       setAutoSwitchState(nextState as IProxyAutoSwitchState)
     }
-    window.electron.ipcRenderer.on('autoProxySwitchUpdated', handler)
+    ipcOn('autoProxySwitchUpdated', handler)
     return () => {
-      window.electron.ipcRenderer.removeListener('autoProxySwitchUpdated', handler)
+      ipcRemoveListener('autoProxySwitchUpdated', handler)
     }
   }, [])
 

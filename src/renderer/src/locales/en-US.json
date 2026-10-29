@@ -271,6 +271,8 @@
   "mihomo.error.coreStartFailed": "Core start failed",
   "mihomo.error.profileCheckFailed": "Profile Check Failed",
   "mihomo.error.externalControllerListenError": "External controller listen error",
+  "mihomo.error.coreNotRunning": "Core is not running, cannot enable system proxy",
+  "mihomo.error.mixedPortUnavailable": "Core failed to listen on port {{port}} (it may be in use by another program). System proxy was not enabled",
   "mihomo.findProcess": "Find Process",
   "mihomo.selectFindProcessMode": "Select Process Find Mode",
   "mihomo.strict": "Auto",

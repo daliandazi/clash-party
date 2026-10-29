@@ -1,3 +1,4 @@
+import { on as ipcOn } from '../utils/bridge'
 type PluginFileListener = () => void
 
 let pendingPluginFile: IPluginFilePayload | null = null
@@ -12,7 +13,7 @@ function isPluginFilePayload(value: unknown): value is IPluginFilePayload {
   )
 }
 
-window.electron.ipcRenderer.on('openPluginFile', (_event, ...args) => {
+ipcOn('openPluginFile', (_event, ...args) => {
   const payload = args[0]
   if (!isPluginFilePayload(payload)) return
   pendingPluginFile = payload

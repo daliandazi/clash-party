@@ -9,6 +9,11 @@ import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { platform } from '@renderer/utils/init'
 import { updateTrayIcon } from '@renderer/utils/ipc'
 import { useTranslation } from 'react-i18next'
+import {
+  on as ipcOn,
+  removeListener as ipcRemoveListener,
+  send as ipcSend
+} from '../../utils/bridge'
 
 interface Props {
   iconOnly?: boolean
@@ -67,15 +72,15 @@ const ConnCard: React.FC<Props> = (props) => {
         currentUploadRef.current = up
         currentDownloadRef.current = down
         const png = renderTrafficIcon(up, down)
-        window.electron.ipcRenderer.send('trayIconUpdate', png, true)
+        ipcSend('trayIconUpdate', png, true)
       }
     }
   }, [])
 
   useEffect(() => {
-    window.electron.ipcRenderer.on('mihomoTraffic', handleTraffic)
+    ipcOn('mihomoTraffic', handleTraffic)
     return (): void => {
-      window.electron.ipcRenderer.removeListener('mihomoTraffic', handleTraffic)
+      ipcRemoveListener('mihomoTraffic', handleTraffic)
     }
   }, [handleTraffic])
 
@@ -87,13 +92,13 @@ const ConnCard: React.FC<Props> = (props) => {
       currentUploadRef.current = undefined
       currentDownloadRef.current = undefined
       const png = renderTrafficIcon(0, 0)
-      window.electron.ipcRenderer.send('trayIconUpdate', png, true)
+      ipcSend('trayIconUpdate', png, true)
       hasShowTrafficRef.current = true
     } else if (hasShowTrafficRef.current) {
       // 关闭：先让主进程退出流量图标模式（enabled=false 会清掉它的提前 return），
       // 再请主进程用 resources 里的真实图标重绘一次；只发这条 IPC 的话托盘会一直停在
       // 渲染进程发过去的这张兜底图上，状态色丢失且必须重启才恢复
-      window.electron.ipcRenderer.send('trayIconUpdate', trayIconBase64, false)
+      ipcSend('trayIconUpdate', trayIconBase64, false)
       hasShowTrafficRef.current = false
       updateTrayIcon().catch(() => {})
     }

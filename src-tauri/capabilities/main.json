@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nicco-io/tauri-apps-api/main/tooling/cli/schema.json",
+  "identifier": "main-capability",
+  "description": "Main window permissions",
+  "windows": ["main", "floating"],
+  "permissions": [
+    "core:default",
+    "core:window:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
+    "core:window:allow-set-focus",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-visible",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "opener:default",
+    "dialog:default",
+    "clipboard-manager:default",
+    "notification:default",
+    "global-shortcut:default",
+    "deep-link:default",
+    "process:default"
+  ]
+}

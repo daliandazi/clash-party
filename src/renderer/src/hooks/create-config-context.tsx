@@ -2,6 +2,7 @@ import React, { createContext, useContext, ReactNode, useCallback, useEffect } f
 import { useTranslation } from 'react-i18next'
 import { showError } from '@renderer/utils/error-display'
 import useSWR, { KeyedMutator } from 'swr'
+import { on as ipcOn, removeListener as ipcRemoveListener, send as ipcSend } from '../utils/bridge'
 
 interface ConfigContextValue<T> {
   config: T | undefined
@@ -25,9 +26,9 @@ export function createConfigContext<T>(options: CreateConfigContextOptions<T>) {
       const handler = (): void => {
         mutate()
       }
-      window.electron.ipcRenderer.on(ipcEvent, handler)
+      ipcOn(ipcEvent, handler)
       return () => {
-        window.electron.ipcRenderer.removeListener(ipcEvent, handler)
+        ipcRemoveListener(ipcEvent, handler)
       }
     }, [mutate])
 
@@ -65,7 +66,7 @@ export function useConfigAction<T>(
     } finally {
       mutate()
       if (options.updateTray) {
-        window.electron.ipcRenderer.send('updateTrayMenu')
+        ipcSend('updateTrayMenu')
       }
     }
   }, [mutate, action, t, options.errorKey, options.updateTray])

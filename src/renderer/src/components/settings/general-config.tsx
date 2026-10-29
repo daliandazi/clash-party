@@ -31,6 +31,7 @@ import { useTheme } from 'next-themes'
 import { IoIosArrowDown, IoIosHelpCircle, IoMdCloudDownload } from 'react-icons/io'
 import { MdEditDocument } from 'react-icons/md'
 import { useTranslation } from 'react-i18next'
+import { send as ipcSend, invoke as ipcInvoke } from '../../utils/bridge'
 import SettingItem from '../base/base-setting-item'
 import SettingCard from '../base/base-setting-card'
 import BaseConfirmModal from '../base/base-confirm-modal'
@@ -262,8 +263,7 @@ const GeneralConfig: React.FC = () => {
             onValueChange={async (v) => {
               try {
                 // 检查管理员权限
-                const hasAdminPrivileges =
-                  await window.electron.ipcRenderer.invoke('checkAdminPrivileges')
+                const hasAdminPrivileges = await ipcInvoke('checkAdminPrivileges')
 
                 if (!hasAdminPrivileges) {
                   const notification = new Notification(t('settings.autoStart.permissions'))
@@ -480,7 +480,7 @@ const GeneralConfig: React.FC = () => {
                 isSelected={spinFloatingIcon}
                 onValueChange={async (v) => {
                   await patchAppConfig({ spinFloatingIcon: v })
-                  window.electron.ipcRenderer.send('updateFloatingWindow')
+                  ipcSend('updateFloatingWindow')
                 }}
               />
             </SettingItem>

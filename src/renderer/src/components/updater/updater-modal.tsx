@@ -12,6 +12,7 @@ import ReactMarkdown from 'react-markdown'
 import React, { useState, useEffect } from 'react'
 import { downloadAndInstallUpdate } from '@renderer/utils/ipc'
 import { useTranslation } from 'react-i18next'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../../utils/bridge'
 
 interface Props {
   version: string
@@ -32,9 +33,9 @@ const UpdaterModal: React.FC<Props> = (props) => {
     const handler = (_e: Electron.IpcRendererEvent, ...args: unknown[]): void => {
       setProgress(args[0] as { status: 'downloading' | 'verifying'; percent?: number })
     }
-    window.electron.ipcRenderer.on('updateDownloadProgress', handler)
+    ipcOn('updateDownloadProgress', handler)
     return () => {
-      window.electron.ipcRenderer.removeListener('updateDownloadProgress', handler)
+      ipcRemoveListener('updateDownloadProgress', handler)
     }
   }, [])
 

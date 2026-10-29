@@ -1,4 +1,5 @@
-import { TitleBarOverlayOptions } from 'electron'
+import type { TitleBarOverlayOptions } from '../types/runtime'
+import { invoke as bridgeInvoke } from './bridge'
 
 function checkIpcError<T>(response: unknown): T {
   if (response && typeof response === 'object' && 'invokeError' in response) {
@@ -8,7 +9,7 @@ function checkIpcError<T>(response: unknown): T {
 }
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
-  const response = await window.electron.ipcRenderer.invoke(channel, ...args)
+  const response = await bridgeInvoke(channel, ...args)
   return checkIpcError<T>(response)
 }
 
@@ -388,7 +389,7 @@ export async function setTitleBarOverlay(overlay: TitleBarOverlayOptions): Promi
 
 // updateTrayIconImmediate: 同步调用，不等待结果
 export function updateTrayIconImmediate(sysProxyEnabled: boolean, tunEnabled: boolean): void {
-  window.electron.ipcRenderer.invoke('updateTrayIconImmediate', sysProxyEnabled, tunEnabled)
+  bridgeInvoke('updateTrayIconImmediate', sysProxyEnabled, tunEnabled)
 }
 
 // getAppName: 获取应用程序名称

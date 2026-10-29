@@ -5,6 +5,7 @@ import React, { KeyboardEvent, useState } from 'react'
 import { platform } from '@renderer/utils/init'
 import { registerShortcut } from '@renderer/utils/ipc'
 import { useTranslation } from 'react-i18next'
+import { send as ipcSend } from '../../utils/bridge'
 import SettingItem from '../base/base-setting-item'
 import SettingCard from '../base/base-setting-card'
 
@@ -226,7 +227,7 @@ const ShortcutInput: React.FC<{
             try {
               if (await registerShortcut(value, inputValue, action)) {
                 await patchAppConfig({ [action]: inputValue })
-                window.electron.ipcRenderer.send('updateTrayMenu')
+                ipcSend('updateTrayMenu')
               } else {
                 toast.error(t('common.error.shortcutRegistrationFailed'))
               }
