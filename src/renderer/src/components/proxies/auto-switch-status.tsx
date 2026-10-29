@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { Button, Card, CardBody, Chip } from '@heroui/react'
+import { Button } from '@heroui/react'
 import { useTranslation } from 'react-i18next'
 import { MdOutlineSpeed } from 'react-icons/md'
 
@@ -35,87 +35,87 @@ const AutoSwitchStatus: React.FC<AutoSwitchStatusProps> = (props) => {
   const paused = enabled && state?.paused
 
   return (
-    <Card className="mx-2 mt-2">
-      <CardBody className="px-3 py-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-            <Chip
-              size="sm"
-              color={running ? 'success' : paused ? 'warning' : 'default'}
-              variant="flat"
-            >
-              {running
-                ? t('proxies.autoSwitch.running')
-                : paused
-                  ? t('proxies.autoSwitch.paused')
-                  : t('proxies.autoSwitch.disabled')}
-            </Chip>
-            {hasMultipleGroups(state) ? (
-              <>
-                {state?.groupStates?.map((gs) => (
-                  <span key={gs.group} className="max-w-64 truncate text-foreground-500">
-                    [{gs.group}] {gs.currentProxy ?? '-'}
-                    {gs.lastDelay ? ` (${gs.lastDelay})` : ''}
-                    {gs.lastError ? ` ⚠ ${gs.lastError}` : ''}
-                  </span>
-                ))}
-              </>
-            ) : (
-              <>
-                {state?.currentGroup ? (
-                  <span className="text-foreground-500">
-                    {t('proxies.autoSwitch.group')}: {state.currentGroup}
-                  </span>
-                ) : null}
-                {state?.currentProxy ? (
-                  <span className="max-w-64 truncate text-foreground-500">
-                    {t('proxies.autoSwitch.current')}: {state.currentProxy}
-                  </span>
-                ) : null}
-                {state?.currentRegion ? (
-                  <span className="text-foreground-500">
-                    {t('proxies.autoSwitch.region')}: {state.currentRegion}
-                  </span>
-                ) : null}
-                {delay ? (
-                  <span className="text-foreground-500">
-                    {t('proxies.autoSwitch.lastDelay')}: {delay}
-                  </span>
-                ) : null}
-              </>
-            )}
-            {state?.excludedProxies?.length ? (
-              <span className="text-foreground-500">
-                {t('proxies.autoSwitch.excluded')}: {state.excludedProxies.length}
+    <div className="auto-switch-bar">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        {/* 状态文字本身就是设置入口：这行字是用户唯一关心的「现在是什么状态」，
+            想改配置的动机也来自它。右侧再放一个「自动切换」按钮只是重复。 */}
+        <button
+          type="button"
+          title={t('proxies.autoSwitch.title')}
+          onClick={onOpenSettings}
+          className={`auto-switch-status-dot app-nodrag ${running ? 'auto-switch-status-dot--running' : paused ? 'auto-switch-status-dot--paused' : ''}`}
+        >
+          {running
+            ? t('proxies.autoSwitch.running')
+            : paused
+              ? t('proxies.autoSwitch.paused')
+              : t('proxies.autoSwitch.disabled')}
+        </button>
+        {hasMultipleGroups(state) ? (
+          <>
+            {state?.groupStates?.map((gs) => (
+              <span key={gs.group} className="max-w-48 truncate text-tiny text-foreground/50">
+                [{gs.group}] {gs.currentProxy ?? '-'}
+                {gs.lastDelay ? ` (${gs.lastDelay})` : ''}
+                {gs.lastError ? ` ⚠ ${gs.lastError}` : ''}
+              </span>
+            ))}
+          </>
+        ) : (
+          <>
+            {state?.currentGroup ? (
+              <span className="text-tiny text-foreground/50">
+                {t('proxies.autoSwitch.group')}: {state.currentGroup}
               </span>
             ) : null}
-            {state?.lastRecoveryAction ? (
-              <span className="text-foreground-500">
-                {t('proxies.autoSwitch.lastRecovery')}:{' '}
-                {t(recoveryActionKey(state.lastRecoveryAction))}
+            {state?.currentProxy ? (
+              <span className="max-w-48 truncate text-tiny text-foreground/50">
+                {t('proxies.autoSwitch.current')}: {state.currentProxy}
               </span>
             ) : null}
-            {state?.lastError ? <span className="text-warning">{state.lastError}</span> : null}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" className="app-nodrag" variant="light" onPress={onOpenSettings}>
-              {t('proxies.autoSwitch.title')}
-            </Button>
-            <Button
-              size="sm"
-              className="app-nodrag"
-              color="primary"
-              variant="flat"
-              isLoading={isChecking || state?.checkingActive || state?.checkingStandby}
-              startContent={<MdOutlineSpeed className="text-base" />}
-              onPress={onRunCheck}
-            >
-              {t('proxies.autoSwitch.runNow')}
-            </Button>
-          </div>
-        </div>
-      </CardBody>
-    </Card>
+            {state?.currentRegion ? (
+              <span className="text-tiny text-foreground/50">
+                {t('proxies.autoSwitch.region')}: {state.currentRegion}
+              </span>
+            ) : null}
+            {delay ? (
+              <span className="text-tiny text-foreground/50">
+                {t('proxies.autoSwitch.lastDelay')}: {delay}
+              </span>
+            ) : null}
+          </>
+        )}
+        {state?.excludedProxies?.length ? (
+          <span className="text-tiny text-foreground/50">
+            {t('proxies.autoSwitch.excluded')}: {state.excludedProxies.length}
+          </span>
+        ) : null}
+        {state?.lastRecoveryAction ? (
+          <span className="text-tiny text-foreground/50">
+            {t('proxies.autoSwitch.lastRecovery')}: {t(recoveryActionKey(state.lastRecoveryAction))}
+          </span>
+        ) : null}
+        {state?.lastError ? (
+          <span className="text-tiny text-warning">{state.lastError}</span>
+        ) : null}
+      </div>
+      {/* 立即检测原先是实心主色胶囊，是整页最亮的元素——而它只是个诊断动作。
+          降级成图标按钮；设置入口合并到左侧那行状态文字上，不再重复出现
+          两个「自动切换」。 */}
+      <div className="flex shrink-0 items-center">
+        <Button
+          size="sm"
+          isIconOnly
+          variant="light"
+          className="app-nodrag h-6 w-6 min-w-0"
+          title={t('proxies.autoSwitch.runNow')}
+          isLoading={isChecking || state?.checkingActive || state?.checkingStandby}
+          onPress={onRunCheck}
+        >
+          <MdOutlineSpeed className="text-medium text-foreground-400" />
+        </Button>
+      </div>
+    </div>
   )
 }
 

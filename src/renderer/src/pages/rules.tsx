@@ -2,7 +2,7 @@ import BasePage from '@renderer/components/base/base-page'
 import RuleItem from '@renderer/components/rules/rule-item'
 import { Virtuoso } from 'react-virtuoso'
 import { useEffect, useMemo, useState } from 'react'
-import { Divider, Input } from '@heroui/react'
+import { Input } from '@heroui/react'
 import { useRules } from '@renderer/hooks/use-rules'
 import { includesIgnoreCase } from '@renderer/utils/includes'
 import { useTranslation } from 'react-i18next'
@@ -31,20 +31,18 @@ const Rules: React.FC = () => {
   }, [rules, filter])
 
   return (
-    <BasePage title={t('rules.title')}>
-      <div className="sticky top-0 z-40">
-        <div className="flex p-2">
-          <Input
-            size="sm"
-            value={filter}
-            placeholder={t('rules.filter')}
-            isClearable
-            onValueChange={setFilter}
-          />
-        </div>
-        <Divider />
+    <BasePage title={t('rules.title')} contentClassName="flex flex-col overflow-hidden">
+      <div className="list-filter-bar">
+        <Input
+          size="sm"
+          value={filter}
+          placeholder={t('rules.filter')}
+          isClearable
+          onValueChange={setFilter}
+          className="flex-1"
+        />
       </div>
-      <div className="h-[calc(100vh-100px)] mt-px">
+      <div className="flex-1 min-h-0">
         <Virtuoso
           data={filteredRules}
           itemContent={(i, rule) => (

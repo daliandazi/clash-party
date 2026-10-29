@@ -356,9 +356,7 @@ const Mihomo: React.FC = () => {
         <SettingCard>
           <div
             className={`rounded-md border p-2 transition-all duration-200 ${
-              enableSmartCore
-                ? 'border-blue-300 bg-blue-50/30 dark:border-blue-700 dark:bg-blue-950/20'
-                : 'border-gray-300 bg-gray-50/30 dark:border-gray-600 dark:bg-gray-800/20'
+              enableSmartCore ? 'border-primary/40 bg-primary/5' : 'border-divider bg-content2/30'
             }`}
           >
             <SettingItem title={t('mihomo.enableSmartCore')} divider>
@@ -388,7 +386,7 @@ const Mihomo: React.FC = () => {
                       placement="top"
                       className="max-w-xs"
                     >
-                      <IoMdInformationCircleOutline className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 cursor-help" />
+                      <IoMdInformationCircleOutline className="text-foreground-400 hover:text-foreground-600 cursor-help" />
                     </Tooltip>
                   </div>
                 }
@@ -460,7 +458,7 @@ const Mihomo: React.FC = () => {
               <Select
                 classNames={{
                   trigger: enableSmartCore
-                    ? 'data-[hover=true]:bg-blue-100 dark:data-[hover=true]:bg-blue-900/50'
+                    ? 'data-[hover=true]:bg-primary/10'
                     : 'data-[hover=true]:bg-default-200'
                 }}
                 className="w-37.5"
@@ -500,7 +498,7 @@ const Mihomo: React.FC = () => {
                         placement="top"
                         className="max-w-xs"
                       >
-                        <IoMdInformationCircleOutline className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 cursor-help" />
+                        <IoMdInformationCircleOutline className="text-foreground-400 hover:text-foreground-600 cursor-help" />
                       </Tooltip>
                     </div>
                   }
@@ -526,7 +524,7 @@ const Mihomo: React.FC = () => {
                         placement="top"
                         className="max-w-xs"
                       >
-                        <IoMdInformationCircleOutline className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 cursor-help" />
+                        <IoMdInformationCircleOutline className="text-foreground-400 hover:text-foreground-600 cursor-help" />
                       </Tooltip>
                     </div>
                   }
@@ -552,7 +550,7 @@ const Mihomo: React.FC = () => {
                         placement="top"
                         className="max-w-xs"
                       >
-                        <IoMdInformationCircleOutline className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 cursor-help" />
+                        <IoMdInformationCircleOutline className="text-foreground-400 hover:text-foreground-600 cursor-help" />
                       </Tooltip>
                     </div>
                   }
@@ -585,7 +583,7 @@ const Mihomo: React.FC = () => {
                 <SettingItem title={t('mihomo.smartCoreStrategy')}>
                   <Select
                     classNames={{
-                      trigger: 'data-[hover=true]:bg-blue-100 dark:data-[hover=true]:bg-blue-900/50'
+                      trigger: 'data-[hover=true]:bg-primary/10'
                     }}
                     className="w-37.5"
                     size="sm"
@@ -954,7 +952,7 @@ const Mihomo: React.FC = () => {
               >
                 <Input
                   size="sm"
-                  className={`w-50 ${externalControllerError ? 'border-red-500 ring-1 ring-red-500 rounded-lg' : ''}`}
+                  className={`w-50 ${externalControllerError ? 'border-danger ring-1 ring-danger rounded-lg' : ''}`}
                   value={externalControllerInput}
                   onValueChange={(v) => {
                     setExternalControllerInput(v)
@@ -1015,7 +1013,7 @@ const Mihomo: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIsSecretVisible((prev) => !prev)}
-                    className="text-gray-500 hover:text-gray-700"
+                    className="text-foreground-500 hover:text-foreground-700"
                   >
                     {isSecretVisible ? (
                       <IoMdEyeOff className="w-4 h-4" />
@@ -1080,7 +1078,6 @@ const Mihomo: React.FC = () => {
                     )}
                     <Select
                       aria-label={t('settings.webui.panel')}
-                      classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
                       className="w-40"
                       size="sm"
                       selectedKeys={new Set([externalUiUrlInput])}
@@ -1456,7 +1453,6 @@ const Mihomo: React.FC = () => {
           </SettingItem>
           <SettingItem title={t('mihomo.logLevel')} divider>
             <Select
-              classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
               className="w-25"
               size="sm"
               aria-label={t('mihomo.selectLogLevel')}
@@ -1475,7 +1471,6 @@ const Mihomo: React.FC = () => {
           </SettingItem>
           <SettingItem title={t('mihomo.findProcess')}>
             <Select
-              classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
               className="w-25"
               size="sm"
               aria-label={t('mihomo.selectFindProcessMode')}

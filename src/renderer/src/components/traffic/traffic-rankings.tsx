@@ -41,7 +41,7 @@ const TrafficRankings: React.FC<Props> = ({ title, data, selectedRow, onSelect }
                   {calcTraffic(row.total)}
                 </span>
               </div>
-              <div className="flex items-center gap-3 text-[10px] font-bold text-foreground/50">
+              <div className="flex items-center gap-3 text-tiny font-bold text-foreground/50">
                 <span>↑ {calcTraffic(row.upload)}</span>
                 <span>↓ {calcTraffic(row.download)}</span>
               </div>

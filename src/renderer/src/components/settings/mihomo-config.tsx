@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { toast } from '@renderer/components/base/toast'
-import { Button, Input, Select, SelectItem, Switch, Tooltip } from '@heroui/react'
+import { Button, Input, Select, SelectItem, Tooltip } from '@heroui/react'
+import BorderSwitch from '@renderer/components/base/border-switch'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { useProfileConfig } from '@renderer/hooks/use-profile-config'
 import debounce from '@renderer/utils/debounce'
@@ -242,7 +243,7 @@ const MihomoConfig: React.FC = () => {
         }
         divider
       >
-        <Switch
+        <BorderSwitch
           size="sm"
           isSelected={gistAgeEncrypt}
           onValueChange={(v) => {
@@ -299,7 +300,6 @@ const MihomoConfig: React.FC = () => {
       </SettingItem>
       <SettingItem title={t('mihomo.proxyColumns.title')} divider>
         <Select
-          classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
           className="w-37.5"
           size="sm"
           selectedKeys={new Set([proxyCols])}
@@ -319,7 +319,6 @@ const MihomoConfig: React.FC = () => {
       {platform === 'win32' && (
         <SettingItem title={t('mihomo.cpuPriority.title')} divider>
           <Select
-            classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
             className="w-37.5"
             size="sm"
             selectedKeys={new Set([mihomoCpuPriority])}
@@ -360,7 +359,6 @@ const MihomoConfig: React.FC = () => {
         divider
       >
         <Select
-          classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
           className="w-37.5"
           size="sm"
           selectedKeys={new Set([coreStartupMode])}
@@ -389,7 +387,7 @@ const MihomoConfig: React.FC = () => {
         }
         divider
       >
-        <Switch
+        <BorderSwitch
           size="sm"
           isSelected={diffWorkDir}
           onValueChange={async (v) => {
@@ -414,7 +412,7 @@ const MihomoConfig: React.FC = () => {
         }
         divider
       >
-        <Switch
+        <BorderSwitch
           size="sm"
           isSelected={useHotReloadProfile}
           onValueChange={(v) => {
@@ -434,7 +432,7 @@ const MihomoConfig: React.FC = () => {
         }
         divider
       >
-        <Switch
+        <BorderSwitch
           size="sm"
           isDisabled={!useHotReloadProfile}
           isSelected={hotReloadProfileAutoCloseConnection}
@@ -445,7 +443,7 @@ const MihomoConfig: React.FC = () => {
       </SettingItem>
 
       <SettingItem title={t('mihomo.autoCloseConnection')} divider>
-        <Switch
+        <BorderSwitch
           size="sm"
           isSelected={autoCloseConnection}
           onValueChange={(v) => {
@@ -464,7 +462,7 @@ const MihomoConfig: React.FC = () => {
         }
         divider
       >
-        <Switch
+        <BorderSwitch
           size="sm"
           isSelected={testProfileOnStart}
           onValueChange={(v) => {
@@ -518,7 +516,7 @@ const MihomoConfig: React.FC = () => {
         })}
       </div>
       <SettingItem title={t('mihomo.disableDnsOnPauseSSID')} divider>
-        <Switch
+        <BorderSwitch
           size="sm"
           isSelected={disableDnsOnPauseSSID}
           onValueChange={(v) => {
@@ -560,7 +558,6 @@ const MihomoConfig: React.FC = () => {
                 }}
               />
               <Select
-                classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
                 className="flex-1"
                 size="sm"
                 aria-label={t('mihomo.ssidProfile.selectProfile')}
@@ -604,7 +601,7 @@ const MihomoConfig: React.FC = () => {
         })}
       </div>
       <SettingItem title={t('mihomo.ssidProfile.restore')}>
-        <Switch
+        <BorderSwitch
           size="sm"
           isSelected={ssidProfileRestore}
           onValueChange={(v) => {

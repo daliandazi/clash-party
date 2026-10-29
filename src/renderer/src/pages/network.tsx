@@ -258,9 +258,9 @@ interface InfoRowProps {
 
 const InfoRow: React.FC<InfoRowProps> = ({ label, value, mono }) => (
   <div className="flex items-center justify-between gap-3">
-    <span className="shrink-0 text-[13px] text-foreground/60">{label}</span>
+    <span className="shrink-0 text-medium text-foreground/60">{label}</span>
     <span
-      className={`overflow-hidden text-right text-[13px] font-medium text-ellipsis whitespace-nowrap ${mono ? 'font-mono' : ''}`}
+      className={`overflow-hidden text-right text-medium font-medium text-ellipsis whitespace-nowrap ${mono ? 'font-mono' : ''}`}
     >
       {value}
     </span>
@@ -510,7 +510,7 @@ const IPPage: React.FC = () => {
                       <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
                         <IoMdGlobe size={18} />
                       </div>
-                      <h3 className="text-[15px] font-semibold">{t('network.ipCard.title')}</h3>
+                      <h3 className="text-large font-semibold">{t('network.ipCard.title')}</h3>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Select
@@ -552,7 +552,7 @@ const IPPage: React.FC = () => {
 
                   {/* 错误 */}
                   {error && (
-                    <div className="rounded-lg border border-danger/20 bg-danger/10 p-3 text-[13px] text-danger">
+                    <div className="rounded-lg border border-danger/20 bg-danger/10 p-3 text-medium text-danger">
                       {error}
                     </div>
                   )}
@@ -562,11 +562,11 @@ const IPPage: React.FC = () => {
                     <div className="flex flex-col gap-2.5">
                       {/* IP 地址高亮行（负 margin 贴边） */}
                       <div className="-mx-1 -mt-1 mb-1 flex items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/8 px-2.5 py-2">
-                        <span className="shrink-0 text-[13px] text-foreground/60">
+                        <span className="shrink-0 text-medium text-foreground/60">
                           {t('network.ipAddress')}
                         </span>
                         <div className="flex items-center gap-1.5">
-                          <span className="overflow-hidden text-right font-mono text-[13px] font-semibold text-primary text-ellipsis whitespace-nowrap">
+                          <span className="overflow-hidden text-right font-mono text-medium font-semibold text-primary text-ellipsis whitespace-nowrap">
                             {hidden ? '••••••••••••••' : ipInfo.ip}
                           </span>
                           <button
@@ -619,7 +619,7 @@ const IPPage: React.FC = () => {
 
                       {(ipInfo.isProxy !== undefined || ipInfo.isVPN !== undefined) && (
                         <div className="flex items-center justify-between gap-3">
-                          <span className="shrink-0 text-[13px] text-foreground/60">
+                          <span className="shrink-0 text-medium text-foreground/60">
                             {t('network.proxyDetection')}
                           </span>
                           <div className="flex gap-1">
@@ -628,7 +628,7 @@ const IPPage: React.FC = () => {
                                 size="sm"
                                 color="warning"
                                 variant="flat"
-                                classNames={{ content: 'text-[11px] font-semibold uppercase' }}
+                                classNames={{ content: 'text-tiny font-semibold uppercase' }}
                               >
                                 Proxy
                               </Chip>
@@ -638,7 +638,7 @@ const IPPage: React.FC = () => {
                                 size="sm"
                                 color="warning"
                                 variant="flat"
-                                classNames={{ content: 'text-[11px] font-semibold uppercase' }}
+                                classNames={{ content: 'text-tiny font-semibold uppercase' }}
                               >
                                 VPN
                               </Chip>
@@ -648,7 +648,7 @@ const IPPage: React.FC = () => {
                                 size="sm"
                                 color="success"
                                 variant="flat"
-                                classNames={{ content: 'text-[11px] font-semibold uppercase' }}
+                                classNames={{ content: 'text-tiny font-semibold uppercase' }}
                               >
                                 {t('network.clean')}
                               </Chip>
@@ -680,7 +680,7 @@ const IPPage: React.FC = () => {
                       <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
                         <IoMdPulse size={18} />
                       </div>
-                      <h3 className="text-[15px] font-semibold">{t('network.latency.title')}</h3>
+                      <h3 className="text-large font-semibold">{t('network.latency.title')}</h3>
                     </div>
                     <div className="flex items-center gap-2">
                       {averageLatency !== null && (
@@ -783,7 +783,7 @@ const IPPage: React.FC = () => {
                       const res = latencyResults[target.url]
                       return (
                         <div key={target.url} className="flex items-center gap-3">
-                          <span className="w-20 shrink-0 overflow-hidden text-[13px] text-ellipsis whitespace-nowrap">
+                          <span className="w-20 shrink-0 overflow-hidden text-medium text-ellipsis whitespace-nowrap">
                             {target.name}
                           </span>
                           <div className="h-2 flex-1 overflow-hidden rounded-full bg-foreground/10">
@@ -797,7 +797,7 @@ const IPPage: React.FC = () => {
                               }}
                             />
                           </div>
-                          <span className="w-16 shrink-0 text-right font-mono text-[13px]">
+                          <span className="w-16 shrink-0 text-right font-mono text-medium">
                             {!res || res.status === 'idle' ? (
                               <span className="text-foreground/40">-</span>
                             ) : res.status === 'pending' ? (

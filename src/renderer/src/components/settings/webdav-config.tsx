@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { toast } from '@renderer/components/base/toast'
-import { Button, Input, Select, SelectItem, Switch } from '@heroui/react'
+import { Button, Input, Select, SelectItem } from '@heroui/react'
+import BorderSwitch from '@renderer/components/base/border-switch'
 import { listWebdavBackups, webdavBackup, reinitWebdavBackupScheduler } from '@renderer/utils/ipc'
 import debounce from '@renderer/utils/debounce'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
@@ -135,7 +136,6 @@ const WebdavConfig: React.FC = () => {
         </SettingItem>
         <SettingItem title={t('webdav.maxBackups')} divider>
           <Select
-            classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
             className="w-[150px]"
             size="sm"
             selectedKeys={new Set([webdav.webdavMaxBackups.toString()])}
@@ -156,7 +156,7 @@ const WebdavConfig: React.FC = () => {
           </Select>
         </SettingItem>
         <SettingItem title={t('webdav.ignoreCert')} divider>
-          <Switch
+          <BorderSwitch
             size="sm"
             isSelected={webdav.webdavIgnoreCert}
             onValueChange={(v) => {

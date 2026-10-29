@@ -1,14 +1,15 @@
-import { Tabs, Tab } from '@heroui/react'
+import { Tooltip } from '@heroui/react'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import { useGroups } from '@renderer/hooks/use-groups'
 import { mihomoCloseAllConnections, patchMihomoConfig, updateTrayIcon } from '@renderer/utils/ipc'
-import { Key } from 'react'
 import { useTranslation } from 'react-i18next'
 
 interface Props {
   iconOnly?: boolean
 }
+
+const MODES: OutboundMode[] = ['rule', 'global', 'direct']
 
 const OutboundModeSwitcher: React.FC<Props> = ({ iconOnly }: Props) => {
   const { t } = useTranslation()
@@ -18,9 +19,9 @@ const OutboundModeSwitcher: React.FC<Props> = ({ iconOnly }: Props) => {
   const { autoCloseConnection = true } = appConfig || {}
   const { mode } = controledMihomoConfig || {}
 
-  const onChangeMode = async (mode: OutboundMode): Promise<void> => {
-    await patchControledMihomoConfig({ mode })
-    await patchMihomoConfig({ mode })
+  const onChangeMode = async (next: OutboundMode): Promise<void> => {
+    await patchControledMihomoConfig({ mode: next })
+    await patchMihomoConfig({ mode: next })
     if (autoCloseConnection) {
       await mihomoCloseAllConnections()
     }
@@ -28,49 +29,38 @@ const OutboundModeSwitcher: React.FC<Props> = ({ iconOnly }: Props) => {
     window.electron.ipcRenderer.send('updateTrayMenu')
     await updateTrayIcon()
   }
+
   if (!mode) return null
+
   if (iconOnly) {
     return (
-      <Tabs
-        color="primary"
-        selectedKey={mode}
-        classNames={{
-          tabList: 'bg-content1 shadow-medium outbound-mode-card flex-col'
-        }}
-        onSelectionChange={(key: Key) => onChangeMode(key as OutboundMode)}
-      >
-        <Tab className={`${mode === 'rule' ? 'font-bold' : ''}`} key="rule" title="R" />
-        <Tab className={`${mode === 'global' ? 'font-bold' : ''}`} key="global" title="G" />
-        <Tab className={`${mode === 'direct' ? 'font-bold' : ''}`} key="direct" title="D" />
-      </Tabs>
+      <div className="outbound-segmented flex-col px-1 py-1 gap-0.5">
+        {MODES.map((m) => (
+          <Tooltip key={m} content={t(`sider.cards.outbound.${m}`)} placement="right">
+            <button
+              className={`outbound-seg ${mode === m ? 'outbound-seg--active' : ''}`}
+              onClick={() => onChangeMode(m)}
+            >
+              {m[0].toUpperCase()}
+            </button>
+          </Tooltip>
+        ))}
+      </div>
     )
   }
+
   return (
-    <Tabs
-      fullWidth
-      color="primary"
-      selectedKey={mode}
-      classNames={{
-        tabList: 'bg-content1 shadow-medium outbound-mode-card'
-      }}
-      onSelectionChange={(key: Key) => onChangeMode(key as OutboundMode)}
-    >
-      <Tab
-        className={`${mode === 'rule' ? 'font-bold' : ''}`}
-        key="rule"
-        title={t('sider.cards.outbound.rule')}
-      />
-      <Tab
-        className={`${mode === 'global' ? 'font-bold' : ''}`}
-        key="global"
-        title={t('sider.cards.outbound.global')}
-      />
-      <Tab
-        className={`${mode === 'direct' ? 'font-bold' : ''}`}
-        key="direct"
-        title={t('sider.cards.outbound.direct')}
-      />
-    </Tabs>
+    <div className="outbound-segmented mx-1 my-1">
+      {MODES.map((m) => (
+        <button
+          key={m}
+          className={`outbound-seg ${mode === m ? 'outbound-seg--active' : ''}`}
+          onClick={() => onChangeMode(m)}
+        >
+          {t(`sider.cards.outbound.${m}`)}
+        </button>
+      ))}
+    </div>
   )
 }
 

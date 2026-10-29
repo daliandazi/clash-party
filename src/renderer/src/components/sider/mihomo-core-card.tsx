@@ -1,4 +1,4 @@
-import { Button, Card, CardBody, CardFooter, Tooltip } from '@heroui/react'
+import { Button, Tooltip } from '@heroui/react'
 import { toast } from '@renderer/components/base/toast'
 import { calcTraffic } from '@renderer/utils/calc'
 import { mihomoVersion, restartCore } from '@renderer/utils/ipc'
@@ -68,7 +68,7 @@ const MihomoCoreCard: React.FC<Props> = (props) => {
               navigate('/mihomo')
             }}
           >
-            <LuCpu className="text-[20px]" />
+            <LuCpu className="text-large" />
           </Button>
         </Tooltip>
       </div>
@@ -77,125 +77,53 @@ const MihomoCoreCard: React.FC<Props> = (props) => {
 
   return (
     <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
       style={{
         position: 'relative',
         transform: CSS.Transform.toString(transform),
         transition,
         zIndex: isDragging ? 'calc(infinity)' : undefined
       }}
-      className={`${mihomoCoreCardStatus} mihomo-core-card`}
+      className={`sider-item ${match ? 'sider-item--active' : ''} ${isDragging ? 'sider-item--dragging' : ''} ${disableAnimations ? 'sider-item--no-anim' : ''}`}
     >
-      {mihomoCoreCardStatus === 'col-span-2' ? (
-        <Card
-          fullWidth
-          ref={setNodeRef}
-          {...attributes}
-          {...listeners}
-          className={`${match ? 'bg-primary' : 'hover:bg-primary/30'} ${disableAnimations ? '' : `motion-reduce:transition-transform-background ${isDragging ? 'scale-[0.95] tap-highlight-transparent' : ''}`}`}
+      <LuCpu className="sider-icon" />
+      <div className="sider-label-stack">
+        <div className="primary">{t('sider.cards.core')}</div>
+        <div className="secondary">
+          {version?.version ?? '-'} · {calcTraffic(mem)}
+        </div>
+      </div>
+      <div
+        className="sider-item-actions app-nodrag"
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <Button
+          isIconOnly
+          size="sm"
+          variant="light"
+          color="default"
+          title={t('mihomo.restart')}
+          disabled={restarting}
+          onPress={async () => {
+            setRestarting(true)
+            try {
+              await restartCore()
+            } catch (e) {
+              toast.error(String(e))
+            } finally {
+              mutate()
+              setRestarting(false)
+            }
+          }}
         >
-          <CardBody>
-            <div
-              ref={setNodeRef}
-              {...attributes}
-              {...listeners}
-              className="flex justify-between h-[32px]"
-            >
-              <h3
-                className={`text-md font-bold leading-[32px] ${match ? 'text-primary-foreground' : 'text-foreground'} `}
-              >
-                {version?.version ?? '-'}
-              </h3>
-
-              <Button
-                isIconOnly
-                size="sm"
-                variant="light"
-                color="default"
-                title={t('mihomo.restart')}
-                disabled={restarting}
-                onPress={async () => {
-                  setRestarting(true)
-                  try {
-                    await restartCore()
-                  } catch (e) {
-                    toast.error(String(e))
-                  } finally {
-                    mutate()
-                    setRestarting(false)
-                  }
-                }}
-              >
-                <IoMdRefresh
-                  className={`${match ? 'text-primary-foreground' : 'text-foreground'} text-[24px] ${restarting ? 'animate-spin' : ''}`}
-                />
-              </Button>
-            </div>
-          </CardBody>
-          <CardFooter className="pt-1">
-            <div
-              className={`flex justify-between w-full text-md font-bold ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-            >
-              <h4>{t('sider.cards.core')}</h4>
-              <h4>{calcTraffic(mem)}</h4>
-            </div>
-          </CardFooter>
-        </Card>
-      ) : (
-        <Card
-          fullWidth
-          ref={setNodeRef}
-          {...attributes}
-          {...listeners}
-          className={`${match ? 'bg-primary' : 'hover:bg-primary/30'} ${disableAnimations ? '' : `motion-reduce:transition-transform-background ${isDragging ? 'scale-[0.95] tap-highlight-transparent' : ''}`}`}
-        >
-          <CardBody className="pb-1 pt-0 px-0">
-            <div className="flex justify-between">
-              <Button
-                isIconOnly
-                className="bg-transparent pointer-events-none"
-                variant="flat"
-                color="default"
-              >
-                <LuCpu
-                  color="default"
-                  className={`${match ? 'text-primary-foreground' : 'text-foreground'} text-[24px] font-bold`}
-                />
-              </Button>
-              <Button
-                isIconOnly
-                size="sm"
-                variant="light"
-                color="default"
-                className="mr-2 mt-2"
-                title={t('mihomo.restart')}
-                disabled={restarting}
-                onPress={async () => {
-                  setRestarting(true)
-                  try {
-                    await restartCore()
-                  } catch (e) {
-                    toast.error(String(e))
-                  } finally {
-                    mutate()
-                    setRestarting(false)
-                  }
-                }}
-              >
-                <IoMdRefresh
-                  className={`${match ? 'text-primary-foreground' : 'text-foreground'} text-[24px] ${restarting ? 'animate-spin' : ''}`}
-                />
-              </Button>
-            </div>
-          </CardBody>
-          <CardFooter className="pt-1">
-            <h3
-              className={`text-md font-bold text-ellipsis whitespace-nowrap overflow-hidden ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-            >
-              {t('sider.cards.core')}
-            </h3>
-          </CardFooter>
-        </Card>
-      )}
+          {/* 不再叠 text-foreground/70：容器 .sider-item-actions 已经统一管压暗，
+              两层透明度相乘会让图标在未悬停时几乎消失 */}
+          <IoMdRefresh className={`text-medium ${restarting ? 'animate-spin' : ''}`} />
+        </Button>
+      </div>
     </div>
   )
 }

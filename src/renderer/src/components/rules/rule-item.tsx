@@ -1,7 +1,7 @@
-import { Card, CardBody, Chip, Switch } from '@heroui/react'
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { mihomoRulesDisable } from '@renderer/utils/ipc'
 import { useTranslation } from 'react-i18next'
+import BorderSwitch from '@renderer/components/base/border-switch'
 
 interface RuleItemProps extends IMihomoRulesDetail {
   index: number
@@ -18,15 +18,18 @@ const RuleItem: React.FC<RuleItemProps> = (props) => {
     setIsEnabled(!extra?.disabled)
   }, [extra?.disabled])
 
-  const handleToggle = async (v: boolean): Promise<void> => {
-    setIsEnabled(v)
-    try {
-      await mihomoRulesDisable({ [ruleIndex]: !v })
-    } catch (error) {
-      console.error('Failed to toggle rule:', error)
-      setIsEnabled(!v)
-    }
-  }
+  const handleToggle = useCallback(
+    async (v: boolean): Promise<void> => {
+      setIsEnabled(v)
+      try {
+        await mihomoRulesDisable({ [ruleIndex]: !v })
+      } catch (error) {
+        console.error('Failed to toggle rule:', error)
+        setIsEnabled(!v)
+      }
+    },
+    [ruleIndex]
+  )
 
   const formatRelativeTime = (timestamp: string): string => {
     const time = new Date(timestamp).getTime()
@@ -40,57 +43,34 @@ const RuleItem: React.FC<RuleItemProps> = (props) => {
   }
 
   return (
-    <div className={`w-full px-2 pb-2 ${listIndex === 0 ? 'pt-2' : ''}`}>
-      <Card className={!isEnabled ? 'opacity-50' : ''}>
-        <CardBody className="py-3 px-4">
-          <div className="flex justify-between items-center gap-4">
-            {/* 左侧：规则信息 */}
-            <div className="flex-1 min-w-0 flex items-center gap-3">
-              {/* 规则内容 */}
-              <div className="flex-1 min-w-0">
-                <div title={payload} className="text-sm font-medium truncate mb-1.5">
-                  {payload}
-                </div>
-                <div className="flex items-center gap-2">
-                  <Chip size="sm" radius="sm" variant="bordered" className="text-xs">
-                    {type}
-                  </Chip>
-                  <Chip size="sm" radius="sm" variant="bordered" className="text-xs">
-                    {proxy}
-                  </Chip>
-                </div>
-              </div>
-            </div>
+    <div className={`rule-row ${!isEnabled ? 'rule-row--disabled' : ''}`}>
+      <span className="rule-payload" title={payload}>
+        {payload}
+      </span>
+      <span className="mac-tag">{type}</span>
+      <span className="mac-tag">{proxy}</span>
 
-            {extra &&
-              (() => {
-                const total = extra.hitCount + extra.missCount
-                const rate = total > 0 ? (extra.hitCount / total) * 100 : 0
-                return (
-                  <>
-                    <div className="flex items-center gap-3 text-xs shrink-0">
-                      <span className="text-foreground-500 whitespace-nowrap">
-                        {formatRelativeTime(extra.hitAt || extra.missAt)}
-                      </span>
-                      <span className="text-foreground-600 font-medium whitespace-nowrap">
-                        {extra.hitCount}/{total}
-                      </span>
-                      <Chip size="sm" variant="flat" color="primary" className="text-xs">
-                        {rate.toFixed(1)}%
-                      </Chip>
-                    </div>
-                    <Switch
-                      size="sm"
-                      isSelected={isEnabled}
-                      onValueChange={handleToggle}
-                      aria-label="Toggle rule"
-                    />
-                  </>
-                )
-              })()}
-          </div>
-        </CardBody>
-      </Card>
+      {extra &&
+        (() => {
+          const total = extra.hitCount + extra.missCount
+          const rate = total > 0 ? (extra.hitCount / total) * 100 : 0
+          return (
+            <>
+              <div className="rule-meta">
+                <span>{formatRelativeTime(extra.hitAt || extra.missAt)}</span>
+                <span>
+                  {extra.hitCount}/{total}
+                </span>
+                <span className="mac-tag mac-tag--primary">{rate.toFixed(1)}%</span>
+              </div>
+              <BorderSwitch
+                isSelected={isEnabled}
+                onValueChange={handleToggle}
+                aria-label="Toggle rule"
+              />
+            </>
+          )
+        })()}
     </div>
   )
 }

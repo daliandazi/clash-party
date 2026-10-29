@@ -1,4 +1,3 @@
-import { Divider } from '@heroui/react'
 import React from 'react'
 
 interface Props {
@@ -13,14 +12,14 @@ const SettingItem: React.FC<Props> = (props) => {
 
   return (
     <>
-      <div className="select-text h-8 w-full flex justify-between">
-        <div className="h-full flex items-center">
-          <h4 className="h-full text-md leading-8 whitespace-nowrap">{title}</h4>
-          <div>{actions}</div>
+      <div className="setting-row select-text">
+        <div className="setting-row-label">
+          <h4 className="text-medium truncate">{title}</h4>
+          {actions}
         </div>
-        {children}
+        <div className="setting-row-control">{children}</div>
       </div>
-      {divider && <Divider className="my-2" />}
+      {divider && <div className="setting-row-divider" />}
     </>
   )
 }

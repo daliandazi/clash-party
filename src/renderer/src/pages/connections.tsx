@@ -9,7 +9,6 @@ import { Key, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Badge,
   Button,
-  Divider,
   Input,
   Select,
   SelectItem,
@@ -504,13 +503,14 @@ const Connections: React.FC = () => {
   return (
     <BasePage
       title={t('connections.title')}
+      contentClassName="flex flex-col overflow-hidden"
       header={
         <div className="flex">
           <div className="flex items-center">
-            <span className="mx-1 text-gray-400">
+            <span className="mx-1 text-foreground-500">
               ↑ {calcTraffic(connectionsInfo?.uploadTotal ?? 0)}{' '}
             </span>
-            <span className="mx-1 text-gray-400">
+            <span className="mx-1 text-foreground-500">
               ↓ {calcTraffic(connectionsInfo?.downloadTotal ?? 0)}{' '}
             </span>
           </div>
@@ -581,8 +581,8 @@ const Connections: React.FC = () => {
           connection={selectedConnection}
         />
       )}
-      <div className="overflow-x-auto sticky top-0 z-40">
-        <div className="flex p-2 gap-2">
+      <div className="list-filter-bar flex-wrap">
+        <div className="flex gap-2 items-center flex-1 min-w-0">
           <Tabs
             size="sm"
             color={tab === 'active' ? 'primary' : 'danger'}
@@ -625,12 +625,12 @@ const Connections: React.FC = () => {
             />
           </Tabs>
           <Input
-            variant="flat"
             size="sm"
             value={filter}
             placeholder={t('connections.filter')}
             isClearable
             onValueChange={setFilter}
+            className="flex-1 min-w-32"
           />
 
           {viewMode === 'table' && (
@@ -668,7 +668,6 @@ const Connections: React.FC = () => {
           {viewMode === 'list' && (
             <>
               <Select
-                classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
                 size="sm"
                 className="w-45 min-w-32.75"
                 aria-label={t('connections.orderBy')}
@@ -706,9 +705,8 @@ const Connections: React.FC = () => {
             </>
           )}
         </div>
-        <Divider />
       </div>
-      <div className="h-[calc(100vh-100px)] mt-px">
+      <div className="flex-1 min-h-0">
         {viewMode === 'list' ? (
           <Virtuoso data={filteredConnections} itemContent={renderConnectionItem} />
         ) : (

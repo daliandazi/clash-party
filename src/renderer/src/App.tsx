@@ -2,7 +2,7 @@ import { useTheme } from 'next-themes'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { NavigateFunction, useLocation, useNavigate, useRoutes } from 'react-router-dom'
 import OutboundModeSwitcher from '@renderer/components/sider/outbound-mode-switcher'
-import { Button, Divider } from '@heroui/react'
+import { Button } from '@heroui/react'
 import { IoSettings } from 'react-icons/io5'
 import routes, { useDeferredRoutePreload } from '@renderer/routes'
 import UpdaterButton from '@renderer/components/updater/updater-button'
@@ -16,7 +16,6 @@ import { hasPendingPluginFile, subscribePluginFile } from '@renderer/utils/plugi
 import 'driver.js/dist/driver.css'
 import { useTranslation } from 'react-i18next'
 import { DEFAULT_ENABLE_TRAFFIC_LOGGER } from '../../shared/appConfig'
-import MihomoIcon from './components/base/mihomo-icon'
 import { getSiderCardByPath } from './utils/sider'
 import { markInitialContentPartReady } from './utils/startup'
 
@@ -51,7 +50,8 @@ const App: React.FC = () => {
     useWindowFrame = false,
     siderWidth = 250,
     lastSelectedSiderCard = 'proxy',
-    rememberSelectedSiderCard = false
+    rememberSelectedSiderCard = false,
+    disableAnimations = false
   } = appConfig || {}
   useTrafficLogger(enableTrafficLogger)
   const narrowWidth = platform === 'darwin' ? 70 : 60
@@ -161,15 +161,13 @@ const App: React.FC = () => {
     >
       {siderWidthValue === narrowWidth ? (
         <div style={{ width: `${narrowWidth}px` }} className="side h-full flex flex-col">
-          <div className="app-drag flex shrink-0 justify-center items-center z-40 bg-transparent h-11.25">
-            {platform !== 'darwin' && <MihomoIcon className="h-8 leading-8 text-lg mx-px" />}
-          </div>
+          <div className="app-drag shrink-0 z-40 h-11.25" />
           <Suspense fallback={<div className="min-h-0 flex-1" />}>
             <SiderCards iconOnly />
           </Suspense>
           <div className="px-2 pt-2 pb-4 flex shrink-0 flex-col items-center space-y-2">
-            <UpdaterButton iconOnly={true} />
             <OutboundModeSwitcher iconOnly />
+            <UpdaterButton iconOnly={true} />
             <Button
               size="sm"
               className="app-nodrag"
@@ -180,44 +178,47 @@ const App: React.FC = () => {
                 navigate('/settings')
               }}
             >
-              <IoSettings className="text-[20px]" />
+              <IoSettings className="text-large" />
             </Button>
           </div>
         </div>
       ) : (
         <div
           style={{ width: `${siderWidthValue}px` }}
-          className="side h-full overflow-y-auto no-scrollbar"
+          className="side h-full flex flex-col overflow-hidden"
         >
-          <div className="app-drag sticky top-0 z-40 backdrop-blur bg-transparent h-12.25">
-            <div
-              className={`flex justify-between p-2 ${!useWindowFrame && platform === 'darwin' ? 'ml-15' : ''}`}
-            >
-              <div className="flex ml-1">
-                <MihomoIcon className="h-8 leading-8 text-lg mx-px" />
-                <h3 className="text-lg font-bold leading-8">Clash Party</h3>
-              </div>
-              <UpdaterButton />
-              <Button
-                size="sm"
-                className="app-nodrag"
-                isIconOnly
-                color={location.pathname.includes('/settings') ? 'primary' : 'default'}
-                variant={location.pathname.includes('/settings') ? 'solid' : 'light'}
-                onPress={() => {
-                  navigate('/settings')
-                }}
-              >
-                <IoSettings className="text-[20px]" />
-              </Button>
-            </div>
-          </div>
-          <div className="mt-2 mx-2">
+          <div
+            className={`app-drag shrink-0 z-40 ${!useWindowFrame && platform === 'darwin' ? 'h-11' : platform === 'linux' ? 'h-8' : 'h-2'}`}
+          />
+          <div className="sider-section shrink-0">
             <OutboundModeSwitcher />
           </div>
-          <Suspense fallback={null}>
-            <SiderCards />
-          </Suspense>
+          <div
+            className="flex-1 min-h-0 overflow-y-auto no-scrollbar"
+            style={{ overflowX: 'clip' }}
+          >
+            <Suspense fallback={null}>
+              <SiderCards />
+            </Suspense>
+          </div>
+          <div className="sider-section sider-footer shrink-0">
+            <div
+              role="button"
+              tabIndex={0}
+              className={`app-nodrag sider-item ${location.pathname.includes('/settings') ? 'sider-item--active' : ''} ${disableAnimations ? 'sider-item--no-anim' : ''}`}
+              onClick={() => navigate('/settings')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  navigate('/settings')
+                }
+              }}
+            >
+              <IoSettings className="sider-icon" />
+              <span className="sider-label">{t('common.settings')}</span>
+              <UpdaterButton />
+            </div>
+          </div>
         </div>
       )}
 
@@ -235,7 +236,13 @@ const App: React.FC = () => {
         }}
         className={resizing ? 'bg-primary' : ''}
       />
-      <Divider orientation="vertical" />
+      <div
+        style={{
+          width: '1px',
+          flexShrink: 0,
+          backgroundColor: 'var(--hairline)'
+        }}
+      />
       <div
         style={{ width: `calc(100% - ${siderWidthValue + 1}px)` }}
         className="main grow h-full overflow-y-auto"

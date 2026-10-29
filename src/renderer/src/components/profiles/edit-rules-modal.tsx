@@ -1260,7 +1260,7 @@ const EditRulesModal: React.FC<Props> = (props) => {
                     setNewRule((prev) => ({ ...prev, payload: toStringValue(value) }))
                   }
                   isDisabled={newRule.type === 'MATCH'}
-                  className={`${newRule.payload && newRule.type !== 'MATCH' && !isPayloadValid ? 'border-red-500 ring-1 ring-red-500 rounded-lg' : ''}`}
+                  className={`${newRule.payload && newRule.type !== 'MATCH' && !isPayloadValid ? 'border-danger ring-1 ring-danger rounded-lg' : ''}`}
                 />
 
                 <Autocomplete

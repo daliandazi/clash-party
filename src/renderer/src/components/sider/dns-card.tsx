@@ -1,4 +1,4 @@
-import { Button, Card, CardBody, CardFooter, Tooltip } from '@heroui/react'
+import { Button, Tooltip } from '@heroui/react'
 import { toast } from '@renderer/components/base/toast'
 import BorderSwitch from '@renderer/components/base/border-switch'
 import { LuServer } from 'react-icons/lu'
@@ -59,7 +59,7 @@ const DNSCard: React.FC<Props> = (props) => {
               navigate('/dns')
             }}
           >
-            <LuServer className="text-[20px]" />
+            <LuServer className="text-large" />
           </Button>
         </Tooltip>
       </div>
@@ -68,49 +68,26 @@ const DNSCard: React.FC<Props> = (props) => {
 
   return (
     <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
       style={{
         position: 'relative',
         transform: CSS.Transform.toString(transform),
         transition,
         zIndex: isDragging ? 'calc(infinity)' : undefined
       }}
-      className={`${dnsCardStatus} dns-card`}
+      className={`sider-item ${match ? 'sider-item--active' : ''} ${isDragging ? 'sider-item--dragging' : ''} ${disableAnimations ? 'sider-item--no-anim' : ''}`}
     >
-      <Card
-        fullWidth
-        ref={setNodeRef}
-        {...attributes}
-        {...listeners}
-        className={`${match ? 'bg-primary' : 'hover:bg-primary/30'} ${disableAnimations ? '' : `motion-reduce:transition-transform-background ${isDragging ? 'scale-[0.95] tap-highlight-transparent' : ''}`}`}
+      <LuServer className="sider-icon" />
+      <span className="sider-label">{t('sider.cards.dns')}</span>
+      <div
+        className="app-nodrag shrink-0"
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
       >
-        <CardBody className="pb-1 pt-0 px-0">
-          <div className="flex justify-between">
-            <Button
-              isIconOnly
-              className="bg-transparent pointer-events-none"
-              variant="flat"
-              color="default"
-            >
-              <LuServer
-                className={`${match ? 'text-primary-foreground' : 'text-foreground'} text-[24px] font-bold`}
-              />
-            </Button>
-            <BorderSwitch
-              isShowBorder={match && controlDns}
-              isSelected={controlDns}
-              isDisabled={false}
-              onValueChange={onChange}
-            />
-          </div>
-        </CardBody>
-        <CardFooter className="pt-1">
-          <h3
-            className={`text-md font-bold sider-card-title ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-          >
-            {t('sider.cards.dns')}
-          </h3>
-        </CardFooter>
-      </Card>
+        <BorderSwitch isSelected={controlDns} onValueChange={onChange} />
+      </div>
     </div>
   )
 }

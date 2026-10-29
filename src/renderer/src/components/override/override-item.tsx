@@ -2,13 +2,12 @@ import {
   Button,
   Card,
   CardBody,
-  Chip,
   Dropdown,
   DropdownItem,
   DropdownMenu,
-  DropdownTrigger,
-  Switch
+  DropdownTrigger
 } from '@heroui/react'
+import BorderSwitch from '@renderer/components/base/border-switch'
 import { toast } from '@renderer/components/base/toast'
 import { IoMdMore, IoMdRefresh } from 'react-icons/io'
 import dayjs from '@renderer/utils/dayjs'
@@ -249,9 +248,7 @@ const OverrideItem: React.FC<Props> = (props) => {
             </div>
             <div className="mt-2 flex items-center justify-between gap-2">
               <div className="flex items-center justify-start">
-                <Chip size="sm" variant="bordered">
-                  {info.ext === 'yaml' ? 'YAML' : 'JavaScript'}
-                </Chip>
+                <span className="mac-tag">{info.ext === 'yaml' ? 'YAML' : 'JavaScript'}</span>
               </div>
               <div className="flex items-center justify-end gap-3">
                 {info.type === 'remote' && <small>{dayjs(info.updated).fromNow()}</small>}
@@ -263,7 +260,7 @@ const OverrideItem: React.FC<Props> = (props) => {
                   onPointerDown={stopCardInteraction}
                 >
                   <span className="text-xs text-default-500">{t('override.editInfo.global')}</span>
-                  <Switch
+                  <BorderSwitch
                     size="sm"
                     aria-label={t('override.editInfo.global')}
                     isSelected={Boolean(info.global)}

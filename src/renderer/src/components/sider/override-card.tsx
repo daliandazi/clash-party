@@ -1,4 +1,4 @@
-import { Button, Card, CardBody, CardFooter, Tooltip } from '@heroui/react'
+import { Button, Tooltip } from '@heroui/react'
 import React from 'react'
 import { MdFormatOverline } from 'react-icons/md'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -43,7 +43,7 @@ const OverrideCard: React.FC<Props> = (props) => {
               navigate('/override')
             }}
           >
-            <MdFormatOverline className="text-[20px]" />
+            <MdFormatOverline className="text-large" />
           </Button>
         </Tooltip>
       </div>
@@ -51,44 +51,19 @@ const OverrideCard: React.FC<Props> = (props) => {
   }
   return (
     <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
       style={{
         position: 'relative',
         transform: CSS.Transform.toString(transform),
         transition,
         zIndex: isDragging ? 'calc(infinity)' : undefined
       }}
-      className={`${overrideCardStatus} override-card`}
+      className={`sider-item ${match ? 'sider-item--active' : ''} ${isDragging ? 'sider-item--dragging' : ''} ${disableAnimations ? 'sider-item--no-anim' : ''}`}
     >
-      <Card
-        fullWidth
-        ref={setNodeRef}
-        {...attributes}
-        {...listeners}
-        className={`${match ? 'bg-primary' : 'hover:bg-primary/30'} ${disableAnimations ? '' : `motion-reduce:transition-transform-background ${isDragging ? 'scale-[0.95] tap-highlight-transparent' : ''}`}`}
-      >
-        <CardBody className="pb-1 pt-0 px-0">
-          <div className="flex justify-between">
-            <Button
-              isIconOnly
-              className="bg-transparent pointer-events-none"
-              variant="flat"
-              color="default"
-            >
-              <MdFormatOverline
-                color="default"
-                className={`${match ? 'text-primary-foreground' : 'text-foreground'} text-[24px]`}
-              />
-            </Button>
-          </div>
-        </CardBody>
-        <CardFooter className="pt-1">
-          <h3
-            className={`text-md font-bold text-ellipsis whitespace-nowrap overflow-hidden ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-          >
-            {t('sider.cards.override')}
-          </h3>
-        </CardFooter>
-      </Card>
+      <MdFormatOverline className="sider-icon" />
+      <span className="sider-label">{t('sider.cards.override')}</span>
     </div>
   )
 }

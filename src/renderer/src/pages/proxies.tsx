@@ -1,9 +1,6 @@
 import {
   Avatar,
   Button,
-  Card,
-  CardBody,
-  Chip,
   Dropdown,
   DropdownItem,
   DropdownMenu,
@@ -200,17 +197,23 @@ const Proxies: React.FC = () => {
   const sortProxies = useCallback((proxies: (IMihomoProxy | IMihomoGroup)[], order: string) => {
     if (order === 'delay') {
       return [...proxies].sort((a, b) => {
-        if (a.history.length === 0) return 1
-        if (b.history.length === 0) return -1
+        const aHas = a.history.length > 0
+        const bHas = b.history.length > 0
+        if (!aHas && !bHas) return a.name.localeCompare(b.name, undefined, { numeric: true })
+        if (!aHas) return 1
+        if (!bHas) return -1
         const aDelay = a.history[a.history.length - 1].delay
         const bDelay = b.history[b.history.length - 1].delay
+        if (aDelay === 0 && bDelay === 0)
+          return a.name.localeCompare(b.name, undefined, { numeric: true })
         if (aDelay === 0) return 1
         if (bDelay === 0) return -1
-        return aDelay - bDelay
+        if (aDelay !== bDelay) return aDelay - bDelay
+        return a.name.localeCompare(b.name, undefined, { numeric: true })
       })
     }
     if (order === 'name') {
-      return [...proxies].sort((a, b) => a.name.localeCompare(b.name))
+      return [...proxies].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
     }
     return proxies
   }, [])
@@ -407,10 +410,16 @@ const Proxies: React.FC = () => {
         return next
       })
 
-      // 限制并发数量
+      const nowName = groups[index].now
+      const sorted = [...allProxies[index]].sort((a, b) => {
+        if (a.name === nowName) return -1
+        if (b.name === nowName) return 1
+        return 0
+      })
+
       const result: Promise<void>[] = []
       const runningList: Promise<void>[] = []
-      for (const proxy of allProxies[index]) {
+      for (const proxy of sorted) {
         const promise = Promise.resolve().then(async () => {
           let res: IMihomoDelay | undefined
           try {
@@ -464,10 +473,11 @@ const Proxies: React.FC = () => {
     if (proxyCols !== 'auto') {
       return parseInt(proxyCols)
     }
-    if (window.matchMedia('(min-width: 1536px)').matches) return 5
-    if (window.matchMedia('(min-width: 1280px)').matches) return 4
-    if (window.matchMedia('(min-width: 1024px)').matches) return 3
-    return 2
+    if (window.matchMedia('(min-width: 1536px)').matches) return 7
+    if (window.matchMedia('(min-width: 1280px)').matches) return 6
+    if (window.matchMedia('(min-width: 1024px)').matches) return 5
+    if (window.matchMedia('(min-width: 768px)').matches) return 4
+    return 3
   }, [proxyCols])
 
   useEffect(() => {
@@ -499,124 +509,121 @@ const Proxies: React.FC = () => {
       }
       return groups[index] ? (
         <div
-          className={`w-full pt-2 ${index === groupCounts.length - 1 && !isOpen[index] ? 'pb-2' : ''} px-2`}
+          className={`w-full ${index === groupCounts.length - 1 && !isOpen[index] ? 'pb-1' : ''}`}
         >
-          <Card
-            as="div"
-            isPressable
-            fullWidth
-            onPress={() => {
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => {
               setIsOpen((prev) => {
                 const newOpen = [...prev]
                 newOpen[index] = !prev[index]
                 return newOpen
               })
             }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                setIsOpen((prev) => {
+                  const newOpen = [...prev]
+                  newOpen[index] = !prev[index]
+                  return newOpen
+                })
+              }
+            }}
+            className="proxy-group-header"
           >
-            <CardBody className="w-full h-14">
-              <div className="flex justify-between h-full gap-3">
-                <div className="flex min-w-0 h-full text-ellipsis overflow-hidden whitespace-nowrap">
-                  {groups[index].icon ? (
-                    <Avatar
-                      className="bg-transparent mr-2 shrink-0"
-                      size="sm"
-                      radius="sm"
-                      src={
-                        groups[index].icon.startsWith('<svg')
-                          ? `data:image/svg+xml;utf8,${groups[index].icon}`
-                          : localStorage.getItem(groups[index].icon) || groups[index].icon
-                      }
-                    />
-                  ) : null}
-                  <div className="flex min-w-0 flex-col h-full">
-                    <div className="text-ellipsis overflow-hidden whitespace-nowrap leading-tight text-md flex-5 flex items-center">
-                      <span title={groups[index].name} className="flag-emoji inline-block truncate">
-                        {groups[index].name}
-                      </span>
-                    </div>
-                    <div className="text-ellipsis overflow-hidden whitespace-nowrap text-[10px] text-foreground-500 leading-tight flex-3 flex items-center">
-                      <span>{groups[index].type}</span>
-                      <span
-                        title={groups[index].now}
-                        className="flag-emoji ml-1 inline-block truncate"
-                      >
-                        {groups[index].now}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center">
-                  <div
-                    className="flex items-center"
-                    onClick={(e) => e.stopPropagation()}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  >
-                    {proxyDisplayMode === 'full' && (
-                      <Chip size="sm" className="my-1 mr-2">
-                        {groups[index].all.length}
-                      </Chip>
-                    )}
-                    <CollapseInput
-                      title={t('proxies.search.placeholder')}
-                      value={searchValue[index]}
-                      onValueChange={(v) => {
-                        setSearchValue((prev) => {
-                          const newSearchValue = [...prev]
-                          newSearchValue[index] = v
-                          return newSearchValue
-                        })
-                      }}
-                    />
-                    <Button
-                      title={t('proxies.locate')}
-                      variant="light"
-                      size="sm"
-                      isIconOnly
-                      onPress={() => {
-                        if (!isOpen[index]) {
-                          setIsOpen((prev) => {
-                            const newOpen = [...prev]
-                            newOpen[index] = true
-                            return newOpen
-                          })
-                        }
-                        let i = 0
-                        for (let j = 0; j < index; j++) {
-                          i += groupCounts[j]
-                        }
-                        i += Math.floor(
-                          allProxies[index].findIndex((proxy) => proxy.name === groups[index].now) /
-                            cols
-                        )
-                        virtuosoRef.current?.scrollToIndex({
-                          index: Math.floor(i),
-                          align: 'start'
-                        })
-                      }}
-                    >
-                      <FaLocationCrosshairs className="text-lg text-foreground-500" />
-                    </Button>
-                    <Button
-                      title={t('proxies.delay.test')}
-                      variant="light"
-                      isLoading={(delaying[index]?.size ?? 0) > 0}
-                      size="sm"
-                      isIconOnly
-                      onPress={() => {
-                        onGroupDelay(index)
-                      }}
-                    >
-                      <MdOutlineSpeed className="text-lg text-foreground-500" />
-                    </Button>
-                  </div>
-                  <IoIosArrowBack
-                    className={`transition duration-200 ml-2 h-8 text-lg text-foreground-500 ${isOpen[index] ? '-rotate-90' : ''}`}
-                  />
-                </div>
-              </div>
-            </CardBody>
-          </Card>
+            <div className="flex min-w-0 items-center gap-1.5 flex-1 overflow-hidden">
+              {groups[index].icon ? (
+                <Avatar
+                  className="bg-transparent shrink-0"
+                  style={{ width: 16, height: 16 }}
+                  radius="sm"
+                  src={
+                    groups[index].icon.startsWith('<svg')
+                      ? `data:image/svg+xml;utf8,${groups[index].icon}`
+                      : localStorage.getItem(groups[index].icon) || groups[index].icon
+                  }
+                />
+              ) : null}
+              <span title={groups[index].name} className="flag-emoji proxy-group-name truncate">
+                {groups[index].name}
+              </span>
+              {/* 类型和当前节点合成一条弱化的元信息，不各自占一格视觉重量 */}
+              <span className="flag-emoji proxy-group-meta truncate">
+                {groups[index].type}
+                {groups[index].now ? ` · ${groups[index].now}` : ''}
+              </span>
+            </div>
+            {/* 搜索 / 定位 / 测速常驻在每一个组标题上。十几个组就是几十个等亮度的
+                图标，比组名还抢眼。默认压暗，悬停该组标题（或键盘聚焦进来）才亮起。 */}
+            <div
+              className="proxy-group-actions flex items-center gap-0.5 shrink-0"
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              {proxyDisplayMode === 'full' && (
+                <span className="text-tiny text-foreground-400 mr-1">
+                  {groups[index].all.length}
+                </span>
+              )}
+              <CollapseInput
+                title={t('proxies.search.placeholder')}
+                value={searchValue[index]}
+                onValueChange={(v) => {
+                  setSearchValue((prev) => {
+                    const newSearchValue = [...prev]
+                    newSearchValue[index] = v
+                    return newSearchValue
+                  })
+                }}
+              />
+              <Button
+                title={t('proxies.locate')}
+                variant="light"
+                size="sm"
+                isIconOnly
+                onPress={() => {
+                  if (!isOpen[index]) {
+                    setIsOpen((prev) => {
+                      const newOpen = [...prev]
+                      newOpen[index] = true
+                      return newOpen
+                    })
+                  }
+                  let i = 0
+                  for (let j = 0; j < index; j++) {
+                    i += groupCounts[j]
+                  }
+                  i += Math.floor(
+                    allProxies[index].findIndex((proxy) => proxy.name === groups[index].now) / cols
+                  )
+                  virtuosoRef.current?.scrollToIndex({
+                    index: Math.floor(i),
+                    align: 'start'
+                  })
+                }}
+              >
+                <FaLocationCrosshairs className="text-medium text-foreground-400" />
+              </Button>
+              <Button
+                title={t('proxies.delay.test')}
+                variant="light"
+                isLoading={(delaying[index]?.size ?? 0) > 0}
+                size="sm"
+                isIconOnly
+                onPress={() => {
+                  onGroupDelay(index)
+                }}
+              >
+                <MdOutlineSpeed className="text-medium text-foreground-400" />
+              </Button>
+            </div>
+            <IoIosArrowBack
+              className={`proxy-group-chevron transition duration-200 text-small text-foreground-400 shrink-0 ${isOpen[index] ? '-rotate-90' : ''}`}
+            />
+          </div>
         </div>
       ) : (
         <div>Never See This</div>
@@ -645,6 +652,11 @@ const Proxies: React.FC = () => {
       groupCounts.slice(0, groupIndex).forEach((count) => {
         innerIndex -= count
       })
+      // 一个组的节点区是一整块连续面板，由多个虚拟滚动行拼成。
+      // 只有首行倒上圆角、末行倒下圆角，中间行零间距直接贴上去。
+      const isFirstRow = innerIndex === 0
+      const isLastRow = innerIndex === groupCounts[groupIndex] - 1
+      const isLastOfAll = groupIndex === groupCounts.length - 1 && isLastRow
       return allProxies[groupIndex] ? (
         <div
           style={
@@ -652,7 +664,7 @@ const Proxies: React.FC = () => {
               ? { gridTemplateColumns: `repeat(${proxyCols}, minmax(0, 1fr))` }
               : {}
           }
-          className={`grid ${proxyCols === 'auto' ? 'sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5' : ''} ${groupIndex === groupCounts.length - 1 && innerIndex === groupCounts[groupIndex] - 1 ? 'pb-2' : ''} gap-2 pt-2 mx-2`}
+          className={`proxy-grid-row ${proxyCols === 'auto' ? 'grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7' : ''} ${isFirstRow ? 'proxy-grid-row--first' : ''} ${isLastRow ? 'proxy-grid-row--last' : ''} ${isLastOfAll ? 'mb-3' : ''}`}
         >
           {Array.from({ length: cols }).map((_, i) => {
             if (!allProxies[groupIndex][innerIndex * cols + i]) return null
@@ -845,11 +857,11 @@ const Proxies: React.FC = () => {
           <div className="h-full w-full flex justify-center items-center">
             <div className="flex flex-col items-center">
               <MdDoubleArrow className="text-foreground-500 text-[100px]" />
-              <h2 className="text-foreground-500 text-[20px]">{t('proxies.mode.direct')}</h2>
+              <h2 className="text-foreground-500 text-large">{t('proxies.mode.direct')}</h2>
             </div>
           </div>
         ) : (
-          <div className="flex h-[calc(100vh-50px)] flex-col">
+          <div className="page-body flex flex-col">
             <AutoSwitchStatus
               enabled={appConfig?.proxyAutoSwitch?.enabled}
               state={autoSwitchState}
@@ -864,10 +876,18 @@ const Proxies: React.FC = () => {
                 ref={virtuosoRef}
                 style={{ height: '100%' }}
                 groupCounts={groupCounts}
-                defaultItemHeight={80}
+                // 与 --row-h-node(-full) + .proxy-grid-row 的纵向 padding 对齐
+                defaultItemHeight={proxyDisplayMode === 'full' ? 56 : 42}
                 increaseViewportBy={{ top: 150, bottom: 150 }}
                 overscan={200}
-                computeItemKey={(index, groupIndex) => `${groupIndex}-${index}`}
+                computeItemKey={(index, groupIndex) => {
+                  // index 是全局扁平行号，减去前面各组行数得到组内行号。
+                  // 用该行首个节点名做 key，防止排序后行号变化让 Virtuoso 误判新行。
+                  let innerIndex = index
+                  for (let g = 0; g < groupIndex; g++) innerIndex -= groupCounts[g]
+                  const proxy = allProxies[groupIndex]?.[innerIndex * cols]
+                  return proxy ? `${groupIndex}-${proxy.name}` : `${groupIndex}-${index}`
+                }}
                 groupContent={renderGroupContent}
                 itemContent={renderItemContent}
               />

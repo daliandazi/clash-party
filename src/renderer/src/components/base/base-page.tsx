@@ -1,4 +1,4 @@
-import { Button, Divider } from '@heroui/react'
+import { Button } from '@heroui/react'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { platform } from '@renderer/utils/init'
 import { isAlwaysOnTop, setAlwaysOnTop } from '@renderer/utils/ipc'
@@ -45,36 +45,32 @@ const BasePage = forwardRef<HTMLDivElement, Props>((props, ref) => {
 
   return (
     <div ref={contentRef} className="w-full h-full">
-      <div className="sticky top-0 z-40 h-12.25 w-full bg-background">
-        <div className="app-drag p-2 flex justify-between h-12">
-          <div className="title h-full text-lg leading-8">{props.title}</div>
-          <div style={{ marginRight: overlayWidth }} className="header flex gap-1 h-full">
-            {props.header}
-            <Button
-              size="sm"
-              className="app-nodrag"
-              isIconOnly
-              title={t('common.pinWindow')}
-              variant="light"
-              color={onTop ? 'primary' : 'default'}
-              onPress={async () => {
-                await setAlwaysOnTop(!onTop)
-                await updateAlwaysOnTop()
-              }}
-              startContent={
-                onTop ? (
-                  <RiPushpin2Fill className="text-lg" />
-                ) : (
-                  <RiPushpin2Line className="text-lg" />
-                )
-              }
-            />
-          </div>
+      <div className="page-toolbar app-drag">
+        <div className="page-toolbar-title">{props.title}</div>
+        <div style={{ marginRight: overlayWidth }} className="page-toolbar-actions">
+          {props.header}
+          <Button
+            size="sm"
+            className="app-nodrag"
+            isIconOnly
+            title={t('common.pinWindow')}
+            variant="light"
+            color={onTop ? 'primary' : 'default'}
+            onPress={async () => {
+              await setAlwaysOnTop(!onTop)
+              await updateAlwaysOnTop()
+            }}
+            startContent={
+              onTop ? (
+                <RiPushpin2Fill className="text-base" />
+              ) : (
+                <RiPushpin2Line className="text-base" />
+              )
+            }
+          />
         </div>
-
-        <Divider />
       </div>
-      <div className="content h-[calc(100vh-49px)] overflow-y-auto custom-scrollbar">
+      <div className={`page-content custom-scrollbar ${props.contentClassName ?? ''}`}>
         {props.children}
       </div>
     </div>

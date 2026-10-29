@@ -1,4 +1,3 @@
-import { Button, Card, CardBody } from '@heroui/react'
 import { mihomoUnfixedProxy } from '@renderer/utils/ipc'
 import React, { useMemo, useState, useCallback } from 'react'
 import { FaMapPin } from 'react-icons/fa6'
@@ -20,7 +19,8 @@ function delayColor(delay: number): 'primary' | 'success' | 'warning' | 'danger'
   if (delay === -1) return 'primary'
   if (delay === 0) return 'danger'
   if (delay < 500) return 'success'
-  return 'warning'
+  if (delay < 1500) return 'warning'
+  return 'danger'
 }
 
 const ProxyItemBase: React.FC<Props> = (props) => {
@@ -64,115 +64,65 @@ const ProxyItemBase: React.FC<Props> = (props) => {
   const fixed = useMemo(() => group.fixed && group.fixed === proxy.name, [group.fixed, proxy.name])
 
   return (
-    <Card
-      as="div"
-      onPress={() => onSelect(group.name, proxy.name)}
-      isPressable
-      fullWidth
-      shadow="sm"
-      className={`${
-        fixed
-          ? 'bg-secondary/30 border-r-2 border-r-secondary border-l-2 border-l-secondary'
-          : selected
-            ? 'bg-primary/30 border-r-2 border-r-primary border-l-2 border-l-primary'
-            : 'bg-content2'
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onSelect(group.name, proxy.name)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onSelect(group.name, proxy.name)
+        }
+      }}
+      className={`proxy-node-item ${proxyDisplayMode === 'full' ? 'proxy-node-item--full' : ''} ${
+        fixed ? 'proxy-node-item--fixed' : selected ? 'proxy-node-item--selected' : ''
       }`}
-      radius="sm"
     >
-      <CardBody className="p-1">
-        {proxyDisplayMode === 'full' ? (
-          <div className="flex flex-col gap-1">
-            <div className="flex justify-between items-center pl-1">
-              <div className="text-ellipsis overflow-hidden whitespace-nowrap">
-                <div className="flag-emoji inline" title={proxy.name}>
-                  {proxy.name}
-                </div>
-              </div>
-              {fixed && (
-                <Button
-                  isIconOnly
-                  title={t('proxies.unpin')}
-                  color="danger"
-                  onPress={async () => {
-                    await mihomoUnfixedProxy(group.name)
-                    mutateProxies()
-                  }}
-                  variant="light"
-                  className="h-5 p-0 text-sm"
-                >
-                  <FaMapPin className="text-md le" />
-                </Button>
-              )}
-            </div>
-            <div className="flex justify-between items-center pl-1">
-              <div className="flex gap-1 items-center">
-                <div className="text-foreground-400 text-xs bg-default-100 px-1 rounded-md">
-                  {proxy.type}
-                </div>
-                {['tfo', 'udp', 'xudp', 'mptcp', 'smux'].map(
-                  (protocol) =>
-                    proxy[protocol as keyof IMihomoProxy] && (
-                      <div
-                        key={protocol}
-                        className="text-foreground-400 text-xs bg-default-100 px-1 rounded-md"
-                      >
-                        {protocol}
-                      </div>
-                    )
-                )}
-              </div>
-              <Button
-                isIconOnly
-                title={proxy.type}
-                isLoading={isLoading}
-                color={delayColor(delay)}
-                onPress={onDelay}
-                variant="light"
-                className="h-full text-sm ml-auto -mt-0.5 px-2 relative w-min whitespace-nowrap"
-              >
-                <div className="w-full h-full flex items-center justify-end">{delayText}</div>
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex justify-between items-center pl-1">
-            <div className="text-ellipsis overflow-hidden whitespace-nowrap">
-              <div className="flag-emoji inline" title={proxy.name}>
-                {proxy.name}
-              </div>
-            </div>
-            <div className="flex justify-end">
-              {fixed && (
-                <Button
-                  isIconOnly
-                  title={t('proxies.unpin')}
-                  color="danger"
-                  onPress={async () => {
-                    await mihomoUnfixedProxy(group.name)
-                    mutateProxies()
-                  }}
-                  variant="light"
-                  className="h-5 p-0 text-sm"
-                >
-                  <FaMapPin className="text-md le" />
-                </Button>
-              )}
-              <Button
-                isIconOnly
-                title={proxy.type}
-                isLoading={isLoading}
-                color={delayColor(delay)}
-                onPress={onDelay}
-                variant="light"
-                className="h-full text-sm px-2 relative w-min whitespace-nowrap"
-              >
-                <div className="w-full h-full flex items-center justify-end">{delayText}</div>
-              </Button>
-            </div>
-          </div>
+      {/* 第一行：名字（左） + pin图标 + 延迟按钮（右），所有模式都有 */}
+      <div className="flex items-center gap-1 min-w-0">
+        <span title={proxy.name} className="flag-emoji flex-1 min-w-0 truncate text-medium">
+          {proxy.name}
+        </span>
+        {fixed && (
+          <button
+            title={t('proxies.unpin')}
+            onClick={async (e) => {
+              e.stopPropagation()
+              await mihomoUnfixedProxy(group.name)
+              mutateProxies()
+            }}
+            className="shrink-0 text-warning opacity-70 hover:opacity-100 p-0 leading-none"
+          >
+            <FaMapPin className="text-[0.625rem]" />
+          </button>
         )}
-      </CardBody>
-    </Card>
+        <button
+          title={proxy.type}
+          onClick={(e) => {
+            e.stopPropagation()
+            onDelay()
+          }}
+          disabled={isLoading}
+          className={`proxy-delay proxy-delay--${delayColor(delay)} shrink-0`}
+        >
+          {isLoading ? '…' : delayText}
+        </button>
+      </div>
+      {/* 第二行：协议 tags，仅 full 模式显示，不换行 */}
+      {proxyDisplayMode === 'full' && (
+        <div className="flex items-center gap-0.5 mt-0.5 overflow-hidden">
+          <span className="proxy-tag shrink-0">{proxy.type}</span>
+          {(['tfo', 'udp', 'xudp', 'mptcp', 'smux'] as const).map(
+            (protocol) =>
+              proxy[protocol as keyof IMihomoProxy] && (
+                <span key={protocol} className="proxy-tag shrink-0">
+                  {protocol}
+                </span>
+              )
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

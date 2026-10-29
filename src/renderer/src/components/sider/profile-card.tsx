@@ -1,4 +1,4 @@
-import { Button, Card, CardBody, CardFooter, Chip, Progress, Tooltip } from '@heroui/react'
+import { Button, Progress, Tooltip } from '@heroui/react'
 import { useProfileConfig } from '@renderer/hooks/use-profile-config'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { calcTraffic, calcPercent } from '@renderer/utils/calc'
@@ -25,13 +25,9 @@ interface Props {
 
 const ProfileCard: React.FC<Props> = (props) => {
   const { t } = useTranslation()
-  const { appConfig, patchAppConfig } = useAppConfig()
+  const { appConfig } = useAppConfig()
   const { iconOnly } = props
-  const {
-    profileCardStatus = 'col-span-2',
-    profileDisplayDate = 'expire',
-    disableAnimations = false
-  } = appConfig || {}
+  const { profileCardStatus = 'col-span-2', disableAnimations = false } = appConfig || {}
   const location = useLocation()
   const navigate = useNavigate()
   const match = location.pathname.includes('/profiles')
@@ -57,8 +53,7 @@ const ProfileCard: React.FC<Props> = (props) => {
   }
 
   const extra = info?.extra
-  const usage = (extra?.upload ?? 0) + (extra?.download ?? 0)
-  const total = extra?.total ?? 0
+  const trafficPercent = calcPercent(extra?.upload, extra?.download, extra?.total)
 
   if (iconOnly) {
     return (
@@ -73,7 +68,7 @@ const ProfileCard: React.FC<Props> = (props) => {
               navigate('/profiles')
             }}
           >
-            <TiFolder className="text-[20px]" />
+            <TiFolder className="text-large" />
           </Button>
         </Tooltip>
       </div>
@@ -82,180 +77,84 @@ const ProfileCard: React.FC<Props> = (props) => {
 
   return (
     <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
       style={{
         position: 'relative',
         transform: CSS.Transform.toString(transform),
         transition,
         zIndex: isDragging ? 'calc(infinity)' : undefined
       }}
-      className={`${profileCardStatus} profile-card`}
+      className={`${isDragging ? 'sider-item--dragging' : ''} ${disableAnimations ? 'sider-item--no-anim' : ''}`}
     >
       {showRuntimeConfig && (
         <Suspense fallback={null}>
           <ConfigViewer onClose={() => setShowRuntimeConfig(false)} />
         </Suspense>
       )}
-      {profileCardStatus === 'col-span-2' ? (
-        <Card
-          fullWidth
-          ref={setNodeRef}
-          {...attributes}
-          {...listeners}
-          className={`${match ? 'bg-primary' : 'hover:bg-primary/30'} ${disableAnimations ? '' : `motion-reduce:transition-transform-background ${isDragging ? 'scale-[0.95] tap-highlight-transparent' : ''}`}`}
-        >
-          <CardBody className="pb-1">
-            <div
-              ref={setNodeRef}
-              {...attributes}
-              {...listeners}
-              className="flex justify-between h-8"
-            >
-              <h3
-                title={info?.name}
-                className={`text-ellipsis whitespace-nowrap overflow-hidden text-md font-bold leading-8 ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-              >
-                {info?.name}
-              </h3>
-              <div className="flex">
-                <Button
-                  isIconOnly
-                  size="sm"
-                  title={t('sider.cards.viewRuntimeConfig')}
-                  variant="light"
-                  color="default"
-                  onPress={() => {
-                    setShowRuntimeConfig(true)
-                  }}
-                >
-                  <CgLoadbarDoc
-                    className={`text-[24px] ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-                  />
-                </Button>
-                {info.type === 'remote' && (
-                  <Tooltip placement="top" delay={1000} content={dayjs(info.updated).fromNow()}>
-                    <Button
-                      isIconOnly
-                      size="sm"
-                      disabled={updating}
-                      variant="light"
-                      color="default"
-                      onPress={async () => {
-                        setUpdating(true)
-                        await addProfileItem(info)
-                        setUpdating(false)
-                      }}
-                    >
-                      <IoMdRefresh
-                        className={`text-[24px] ${match ? 'text-primary-foreground' : 'text-foreground'} ${updating ? 'animate-spin' : ''}`}
-                      />
-                    </Button>
-                  </Tooltip>
-                )}
-              </div>
+      <div className={`sider-item ${match ? 'sider-item--active' : ''}`}>
+        <TiFolder className="sider-icon" />
+        <div className="sider-label-stack">
+          <div className="primary">{info?.name}</div>
+          {info.type === 'remote' && extra && (
+            <div className="secondary">
+              {calcTraffic((extra.upload ?? 0) + (extra.download ?? 0))}/
+              {calcTraffic(extra.total ?? 0)}
             </div>
-            {info.type === 'remote' && extra && (
-              <div
-                className={`mt-2 flex justify-between ${match ? 'text-primary-foreground' : 'text-foreground'} `}
-              >
-                <small>{`${calcTraffic(usage)}/${calcTraffic(total)}`}</small>
-                {profileDisplayDate === 'expire' ? (
-                  <Button
-                    size="sm"
-                    variant="light"
-                    className={`h-5 p-1 m-0 ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-                    onPress={async () => {
-                      await patchAppConfig({ profileDisplayDate: 'update' })
-                    }}
-                  >
-                    {extra.expire
-                      ? dayjs.unix(extra.expire).format('YYYY-MM-DD')
-                      : t('sider.cards.neverExpire')}
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="light"
-                    className={`h-5 p-1 m-0 ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-                    onPress={async () => {
-                      await patchAppConfig({ profileDisplayDate: 'expire' })
-                    }}
-                  >
-                    {dayjs(info.updated).fromNow()}
-                  </Button>
-                )}
-              </div>
-            )}
-          </CardBody>
-          <CardFooter className="pt-0">
-            {info.type === 'remote' && !extra && (
-              <div
-                className={`w-full mt-2 flex justify-between ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-              >
-                <Chip
-                  size="sm"
-                  variant="bordered"
-                  className={`${match ? 'text-primary-foreground border-primary-foreground' : 'border-primary text-primary'}`}
-                >
-                  {t('sider.cards.remote')}
-                </Chip>
-                <small>{dayjs(info.updated).fromNow()}</small>
-              </div>
-            )}
-            {info.type === 'local' && (
-              <div
-                className={`mt-2 flex justify-between ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-              >
-                <Chip
-                  size="sm"
-                  variant="bordered"
-                  className={`${match ? 'text-primary-foreground border-primary-foreground' : 'border-primary text-primary'}`}
-                >
-                  {t('sider.cards.local')}
-                </Chip>
-              </div>
-            )}
-            {extra && (
-              <Progress
-                className="w-full"
-                aria-label={t('sider.cards.trafficUsage')}
-                classNames={{ indicator: match ? 'bg-primary-foreground' : 'bg-foreground' }}
-                value={calcPercent(extra?.upload, extra?.download, extra?.total)}
-              />
-            )}
-          </CardFooter>
-        </Card>
-      ) : (
-        <Card
-          fullWidth
-          ref={setNodeRef}
-          {...attributes}
-          {...listeners}
-          className={`${match ? 'bg-primary' : 'hover:bg-primary/30'} ${disableAnimations ? '' : `motion-reduce:transition-transform-background ${isDragging ? 'scale-[0.95] tap-highlight-transparent' : ''}`}`}
+          )}
+        </div>
+        <div
+          className="sider-item-actions app-nodrag"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          <CardBody className="pb-1 pt-0 px-0">
-            <div className="flex justify-between">
+          <Button
+            isIconOnly
+            size="sm"
+            title={t('sider.cards.viewRuntimeConfig')}
+            variant="light"
+            color="default"
+            onPress={() => setShowRuntimeConfig(true)}
+          >
+            <CgLoadbarDoc className="text-medium" />
+          </Button>
+          {info.type === 'remote' && (
+            <Tooltip placement="top" delay={1000} content={dayjs(info.updated).fromNow()}>
               <Button
                 isIconOnly
-                className="bg-transparent pointer-events-none"
-                variant="flat"
+                size="sm"
+                disabled={updating}
+                variant="light"
                 color="default"
+                onPress={async () => {
+                  setUpdating(true)
+                  await addProfileItem(info)
+                  setUpdating(false)
+                }}
               >
-                <TiFolder
-                  color="default"
-                  className={`${match ? 'text-primary-foreground' : 'text-foreground'} text-[24px]`}
-                />
+                <IoMdRefresh className="text-medium" />
               </Button>
-            </div>
-          </CardBody>
-          <CardFooter className="pt-1">
-            <h3
-              className={`text-md font-bold sider-card-title ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-            >
-              {t('sider.cards.profiles')}
-            </h3>
-          </CardFooter>
-        </Card>
-      )}
+            </Tooltip>
+          )}
+        </div>
+      </div>
+      {/* 流量计量条。原先 indicator 用 bg-foreground，暗色下是 #F5F5F7——
+          一条通栏白线，比行标题还亮，而它只是个辅助读数。而且它挂在
+          .sider-item 外面，永远不在蓝色选中底上，原来那个 match 分支
+          （bg-primary-foreground，白色）从来没有成立过。
+          现在：有轨道的细计量条，默认中性灰，只在快用完时才变色。 */}
+      {info.type === 'remote' && extra?.total ? (
+        <Progress
+          className="w-full px-2 pt-0.5 pb-1.5"
+          aria-label={t('sider.cards.trafficUsage')}
+          classNames={{
+            track: 'h-[3px] bg-foreground/10',
+            indicator: trafficPercent >= 90 ? 'bg-danger/70' : 'bg-foreground/35'
+          }}
+          value={trafficPercent}
+        />
+      ) : null}
     </div>
   )
 }

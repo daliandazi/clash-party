@@ -122,7 +122,7 @@ const SiderCards = (props: Props): React.JSX.Element => {
         onDragEnd={onDragEnd}
         modifiers={[lockTransform]}
       >
-        <div className="grid grid-cols-2 gap-2 m-2">
+        <div className="sider-section flex flex-col gap-px pt-0">
           <SortableContext items={order}>{cards}</SortableContext>
         </div>
       </DndContext>

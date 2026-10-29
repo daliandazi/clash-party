@@ -109,7 +109,6 @@ const EditInfoModal: React.FC<Props> = (props) => {
           {isImportMode && (
             <SettingItem title={t('profiles.editInfo.type')}>
               <Select
-                classNames={{ trigger: 'data-[hover=true]:bg-default-200' }}
                 size="sm"
                 className={cn(inputWidth)}
                 selectedKeys={new Set([values.type])}
@@ -229,7 +228,7 @@ const EditInfoModal: React.FC<Props> = (props) => {
                           typeof values.interval === 'string' &&
                             !/^\d+$/.test(values.interval) &&
                             !isValidCron(values.interval, { seconds: false }) &&
-                            'border-red-500'
+                            'border-danger'
                         )}
                         value={values.interval?.toString() ?? ''}
                         onValueChange={(v) => {

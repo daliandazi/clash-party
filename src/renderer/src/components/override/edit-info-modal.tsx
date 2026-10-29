@@ -5,9 +5,9 @@ import {
   ModalBody,
   ModalFooter,
   Button,
-  Input,
-  Switch
+  Input
 } from '@heroui/react'
+import BorderSwitch from '@renderer/components/base/border-switch'
 import React, { useState } from 'react'
 import { mihomoHotReloadConfig } from '@renderer/utils/ipc'
 import { useTranslation } from 'react-i18next'
@@ -64,7 +64,7 @@ const EditInfoModal: React.FC<Props> = (props) => {
             </SettingItem>
           )}
           <SettingItem title={t('override.editInfo.global')}>
-            <Switch
+            <BorderSwitch
               size="sm"
               isSelected={values.global}
               onValueChange={(v) => {

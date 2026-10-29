@@ -1,6 +1,5 @@
 import React from 'react'
-import { cn, Switch, SwitchProps } from '@heroui/react'
-import './border-switch.css'
+import { Switch, SwitchProps } from '@heroui/react'
 
 interface BorderSwitchProps extends Omit<SwitchProps, 'isSelected'> {
   isShowBorder?: boolean
@@ -8,17 +7,15 @@ interface BorderSwitchProps extends Omit<SwitchProps, 'isSelected'> {
 }
 
 const BorderSwitch: React.FC<BorderSwitchProps> = (props) => {
-  const { isShowBorder = false, isSelected = false, classNames, ...switchProps } = props
+  const { isShowBorder: _isShowBorder, isSelected = false, classNames, ...switchProps } = props
 
   return (
     <Switch
-      className="border-switch px-[8px]"
       classNames={{
-        wrapper: cn('border-2', {
-          'border-transparent': !isShowBorder,
-          'border-primary-foreground': isShowBorder
-        }),
-        thumb: cn('absolute z-4', 'transform -translate-x-[2px]'),
+        // mac-switch-* 是自己挂的钩子。HeroUI 的 Switch 不输出任何 data-slot
+        // 属性，CSS 里想定位轨道/拨钮只能靠这个。
+        wrapper: 'mac-switch-track h-[18px] min-w-[30px]',
+        thumb: 'mac-switch-thumb w-[14px] h-[14px]',
         ...classNames
       }}
       size="sm"

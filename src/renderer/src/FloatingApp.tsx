@@ -88,10 +88,10 @@ const FloatingApp: React.FC = () => {
         </div>
         <div className="flex-1 min-w-0 overflow-hidden">
           <div className="flex flex-col justify-center h-full w-full">
-            <h2 className="text-end floating-text whitespace-nowrap text-[12px] mr-2 font-bold">
+            <h2 className="text-end floating-text whitespace-nowrap text-small mr-2 font-bold">
               {calcTraffic(upload)}/s
             </h2>
-            <h2 className="text-end floating-text whitespace-nowrap text-[12px] mr-2 font-bold">
+            <h2 className="text-end floating-text whitespace-nowrap text-small mr-2 font-bold">
               {calcTraffic(download)}/s
             </h2>
           </div>

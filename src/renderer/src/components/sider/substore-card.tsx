@@ -1,4 +1,4 @@
-import { Button, Card, CardBody, CardFooter, Tooltip } from '@heroui/react'
+import { Button, Tooltip } from '@heroui/react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -49,7 +49,7 @@ const SubStoreCard: React.FC<Props> = (props) => {
               navigate('/substore')
             }}
           >
-            <SubStoreIcon className="text-[20px]" />
+            <SubStoreIcon className="text-large" />
           </Button>
         </Tooltip>
       </div>
@@ -58,43 +58,19 @@ const SubStoreCard: React.FC<Props> = (props) => {
 
   return (
     <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
       style={{
         position: 'relative',
         transform: CSS.Transform.toString(transform),
         transition,
         zIndex: isDragging ? 'calc(infinity)' : undefined
       }}
-      className={`${substoreCardStatus} ${!useSubStore ? 'hidden' : ''} substore-card`}
+      className={`${!useSubStore ? 'hidden' : ''} sider-item ${match ? 'sider-item--active' : ''} ${isDragging ? 'sider-item--dragging' : ''} ${disableAnimations ? 'sider-item--no-anim' : ''}`}
     >
-      <Card
-        ref={setNodeRef}
-        {...attributes}
-        {...listeners}
-        fullWidth
-        className={`${match ? 'bg-primary' : 'hover:bg-primary/30'} ${disableAnimations ? '' : `motion-reduce:transition-transform-background ${isDragging ? 'scale-[0.95] tap-highlight-transparent' : ''}`}`}
-      >
-        <CardBody className="pb-1 pt-0 px-0">
-          <div className="flex justify-between">
-            <Button
-              isIconOnly
-              className="bg-transparent pointer-events-none"
-              variant="flat"
-              color="default"
-            >
-              <SubStoreIcon
-                className={`${match ? 'text-primary-foreground' : 'text-foreground'} text-[24px] font-bold`}
-              />
-            </Button>
-          </div>
-        </CardBody>
-        <CardFooter className="pt-1">
-          <h3
-            className={`text-md font-bold text-ellipsis whitespace-nowrap overflow-hidden ${match ? 'text-primary-foreground' : 'text-foreground'}`}
-          >
-            {t('sider.cards.substore')}
-          </h3>
-        </CardFooter>
-      </Card>
+      <SubStoreIcon className="sider-icon" />
+      <span className="sider-label">{t('sider.cards.substore')}</span>
     </div>
   )
 }

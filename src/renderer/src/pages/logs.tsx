@@ -1,7 +1,7 @@
 import BasePage from '@renderer/components/base/base-page'
 import LogItem from '@renderer/components/logs/log-item'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Divider, Input } from '@heroui/react'
+import { Button, Input } from '@heroui/react'
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso'
 import { IoLocationSharp } from 'react-icons/io5'
 import { CgTrash } from 'react-icons/cg'
@@ -90,46 +90,44 @@ const Logs: React.FC = () => {
   }, [])
 
   return (
-    <BasePage title={t('logs.title')}>
-      <div className="sticky top-0 z-40">
-        <div className="w-full flex p-2">
-          <Input
-            size="sm"
-            value={filter}
-            placeholder={t('logs.filter')}
-            isClearable
-            onValueChange={setFilter}
-          />
-          <Button
-            size="sm"
-            isIconOnly
-            className="ml-2"
-            color={trace ? 'primary' : 'default'}
-            variant={trace ? 'solid' : 'bordered'}
-            title={t('logs.autoScroll')}
-            onPress={() => {
-              setTrace((prev) => !prev)
-            }}
-          >
-            <IoLocationSharp className="text-lg" />
-          </Button>
-          <Button
-            size="sm"
-            isIconOnly
-            title={t('logs.clear')}
-            className="ml-2"
-            variant="light"
-            color="danger"
-            onPress={() => {
-              cachedLogs.clean()
-            }}
-          >
-            <CgTrash className="text-lg" />
-          </Button>
-        </div>
-        <Divider />
+    <BasePage title={t('logs.title')} contentClassName="flex flex-col overflow-hidden">
+      <div className="list-filter-bar">
+        <Input
+          size="sm"
+          value={filter}
+          placeholder={t('logs.filter')}
+          isClearable
+          onValueChange={setFilter}
+          className="flex-1"
+        />
+        <Button
+          size="sm"
+          isIconOnly
+          className="app-nodrag"
+          color={trace ? 'primary' : 'default'}
+          variant={trace ? 'solid' : 'light'}
+          title={t('logs.autoScroll')}
+          onPress={() => {
+            setTrace((prev) => !prev)
+          }}
+        >
+          <IoLocationSharp className="text-base" />
+        </Button>
+        <Button
+          size="sm"
+          isIconOnly
+          title={t('logs.clear')}
+          className="app-nodrag"
+          variant="light"
+          color="danger"
+          onPress={() => {
+            cachedLogs.clean()
+          }}
+        >
+          <CgTrash className="text-base" />
+        </Button>
       </div>
-      <div className="h-[calc(100vh-100px)] mt-px">
+      <div className="flex-1 min-h-0">
         <Virtuoso
           ref={virtuosoRef}
           data={filteredLogs}

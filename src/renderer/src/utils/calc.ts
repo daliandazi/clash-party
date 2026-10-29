@@ -35,8 +35,8 @@ export function calcPercent(
   download: number | undefined,
   total: number | undefined
 ): number {
-  if (upload === undefined || download === undefined || total === undefined) {
-    return 100
-  }
-  return Math.round(((upload + download) / total) * 100)
+  // 用量未知时返回 0。原来返回 100，把「没拿到数据」画成了「配额已用尽」的
+  // 满格条——既是错的信息，也让一个次要读数变成整屏最亮的元素。
+  if (!total) return 0
+  return Math.min(100, Math.round((((upload ?? 0) + (download ?? 0)) / total) * 100))
 }

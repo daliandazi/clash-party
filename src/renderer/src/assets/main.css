@@ -15,68 +15,58 @@
   src: url('./NotoColorEmoji.ttf');
 }
 
-.driver-popover {
-  background-color: hsl(var(--heroui-content2)) !important;
-  border-radius: 8px !important;
-  color: hsl(var(--heroui-foreground)) !important;
+/* ═══ 设计令牌 ═══════════════════════════════════════════════════
+   颜色 / 字号 / 圆角走 hero.ts 主题；这里只定义主题层覆盖不到的
+   布局度量（行高、间距、动效），避免在组件里散落硬编码 px。
+   ═══════════════════════════════════════════════════════════════ */
+:root {
+  /* 间距阶梯（4px 基准） */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 10px;
+  --sp-6: 12px;
+  --sp-8: 16px;
+
+  /* 控件与行高：macOS 侧边栏行 28px，紧凑列表行 36px */
+  --row-h-sider: 28px;
+  --row-h-compact: 36px;
+  --row-h-full: 48px;
+
+  /* 节点单元格。比设置行高一档：连续面板里行与行之间没有分隔线，
+     只能靠行高本身撑出呼吸感，否则密排会糊成表格。 */
+  --row-h-node: 38px;
+  --row-h-node-full: 52px;
+
+  /* 页面工具栏高度。内容区高度由它推导，避免两处魔法数字各写各的 */
+  --toolbar-h: 48px;
+
+  /* 动效：macOS 交互反馈在 120ms 量级 */
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --ease-out: cubic-bezier(0.25, 0.1, 0.25, 1);
+
+  /* 侧边栏底色：比内容区更深一档，形成 macOS 的侧栏/内容分层 */
+  --sider-bg: #ececef;
+  /* hairline 分隔线 */
+  --hairline: hsl(var(--heroui-divider));
 }
 
-.driver-popover a {
-  color: hsl(var(--heroui-primary)) !important;
-  text-decoration: underline !important;
+/* 暗色下侧栏原先比内容区更「亮」，跟亮色模式的分层方向正好相反。
+   macOS 暗色侧栏是更深的一档，内容区才是浮起来的那面。 */
+.dark {
+  --sider-bg: #121214;
 }
 
-.driver-popover-close-btn {
-  color: hsl(var(--heroui-foreground)) !important;
+/* 暗色模式下 Modal 阴影加深，让弹窗与背景分层更明显 */
+.dark section[role='dialog'] {
+  box-shadow:
+    0 24px 64px rgb(0 0 0 / 0.4),
+    0 0 0 1px hsl(var(--heroui-foreground) / 0.1) !important;
 }
 
-.driver-popover-progress-text {
-  color: hsl(var(--heroui-default-500)) !important;
-}
-
-.driver-popover-prev-btn {
-  color: white !important;
-  text-shadow: none !important;
-  border: none !important;
-  padding: 8px !important;
-  border-radius: 5px !important;
-  font-size: 12px !important;
-  background-color: hsl(var(--heroui-primary)) !important;
-}
-
-.driver-popover-next-btn {
-  color: white !important;
-  text-shadow: none !important;
-  border: none !important;
-  padding: 8px !important;
-  border-radius: 5px !important;
-  font-size: 12px !important;
-  background-color: hsl(var(--heroui-primary)) !important;
-}
-
-.driver-popover-arrow-side-bottom {
-  border-bottom-color: hsl(var(--heroui-content2)) !important;
-}
-
-.driver-popover-arrow-side-top {
-  border-top-color: hsl(var(--heroui-content2)) !important;
-}
-
-.driver-popover-arrow-side-left {
-  border-left-color: hsl(var(--heroui-content2)) !important;
-}
-
-.driver-popover-arrow-side-right {
-  border-right-color: hsl(var(--heroui-content2)) !important;
-}
-
-.app-nodrag {
-  -webkit-app-region: none;
-}
-.app-drag {
-  -webkit-app-region: drag;
-}
-
+/* ═══ 基础 ═══════════════════════════════════════════════════════ */
 * {
   user-select: none;
 }
@@ -85,10 +75,24 @@
   user-select: text !important;
 }
 
+/* 鼠标操作不显示焦点环，键盘导航保留——与 macOS 行为一致 */
 *:focus {
   outline: none;
-  outline-color: transparent;
-  outline-width: 0;
+}
+
+*:focus-visible {
+  outline: 2px solid hsl(var(--heroui-focus));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Electron 窗口拖拽区。注意：规范值是 no-drag，不是 none */
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-nodrag {
+  -webkit-app-region: no-drag;
 }
 
 .flag-emoji {
@@ -108,56 +112,677 @@
     'Noto Color Emoji';
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
+/* ═══ 滚动条 ═════════════════════════════════════════════════════
+   按 .dark class 切换（next-themes 用 attribute="class"）。
+   原先走 prefers-color-scheme，用户手动选亮色而系统暗色时颜色是反的。
+   ═══════════════════════════════════════════════════════════════ */
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background-color: transparent;
 }
 
 *::-webkit-scrollbar-corner {
   background-color: transparent;
 }
 
-/* Light mode */
-@media (prefers-color-scheme: light) {
-  *::-webkit-scrollbar-thumb {
-    background: #c0c1c58f;
-    border-radius: 5px;
-  }
+*::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--heroui-foreground) / 0.2);
+  border-radius: 4px;
+}
 
-  *::-webkit-scrollbar-thumb:hover {
-    background: #c0c1c550;
+*::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.32);
+}
+
+.no-scrollbar::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar-thumb {
+  display: none;
+}
+
+/* macOS overlay 滚动条：静止时隐藏，悬停容器才浮现 */
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
+.custom-scrollbar:hover::-webkit-scrollbar-thumb {
+  background-color: hsl(var(--heroui-foreground) / 0.2);
+}
+
+.custom-scrollbar:hover::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.32);
+}
+
+/* ═══ 页面工具栏 ═════════════════════════════════════════════════
+   macOS 工具栏：半透明 + backdrop blur，内容滚过时从下面透出。
+   不画底边线：工具栏、状态条、分组吸顶条三条线叠在页面顶部会把
+   「还没开始看内容就先看了三道栏」的感觉做出来。层次交给模糊与
+   下方面板的圆角。
+   ═══════════════════════════════════════════════════════════════ */
+.page-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  height: var(--toolbar-h);
+  padding: 0 var(--sp-6);
+  background-color: hsl(var(--heroui-background) / 0.8);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+.page-toolbar-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+}
+
+.page-content {
+  height: calc(100vh - var(--toolbar-h));
+  overflow-y: auto;
+}
+
+/* 撑满工具栏以下的全部高度，给内部自行 flex 分配的页面用 */
+.page-body {
+  height: calc(100vh - var(--toolbar-h));
+}
+
+/* ═══ 设置分组卡片 ═══════════════════════════════════════════════
+   macOS 分组卡片：白底 + hairline 边框、不投影，靠填充对比分层。
+   ═══════════════════════════════════════════════════════════════ */
+.setting-card {
+  margin: var(--sp-4);
+  padding: var(--sp-5) var(--sp-6);
+  border-radius: var(--heroui-radius-large);
+  background-color: hsl(var(--heroui-content1));
+  border: 1px solid var(--hairline);
+}
+
+/* Accordion 版本的内边距由 trigger / content 自己控制 */
+.setting-card--accordion {
+  padding: 0 var(--sp-6);
+}
+
+.setting-card--accordion [data-slot='base'] {
+  padding: 0;
+}
+
+/* 卡片自身已有边框，压掉 Accordion 默认 variant 在 item 底部加的那条线 */
+.setting-card--accordion [data-slot='base']::before,
+.setting-card--accordion [data-slot='base']::after,
+.setting-card--accordion [data-slot='divider'] {
+  display: none;
+}
+
+.setting-card-trigger {
+  padding: var(--sp-5) 0 !important;
+}
+
+.setting-card-content {
+  padding: 0 0 var(--sp-5) !important;
+}
+
+/* ═══ 设置行 ═════════════════════════════════════════════════════
+   macOS 分组列表行：左标签 / 右控件，分隔线从左侧缩进对齐文字。
+   ═══════════════════════════════════════════════════════════════ */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  min-height: var(--row-h-compact);
+  width: 100%;
+}
+
+.setting-row-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.setting-row-control {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+}
+
+.setting-row-divider {
+  height: 1px;
+  background-color: var(--hairline);
+  margin: var(--sp-1) 0;
+}
+
+/* ═══ 侧边栏 ═════════════════════════════════════════════════════ */
+.side {
+  background-color: var(--sider-bg);
+}
+
+/* 侧边栏分区：靠留白分组，不靠分隔线。顶部留白让首个分组与标题栏脱开 */
+.sider-section {
+  padding: var(--sp-2) var(--sp-3);
+}
+
+/* 底部区（设置行）用 hairline 与滚动列表划界 */
+.sider-footer {
+  border-top: 1px solid var(--hairline);
+  padding-bottom: var(--sp-3);
+}
+
+.sider-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--row-h-sider);
+  /* 垂直 2px：单行由 min-height 主导仍是 28px，带副标题的两行才不会贴边 */
+  padding: var(--sp-1) var(--sp-4);
+  border-radius: var(--heroui-radius-medium);
+  cursor: default;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  color: hsl(var(--heroui-foreground) / 0.85);
+  -webkit-app-region: no-drag;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.sider-item:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.06);
+}
+
+/* macOS 选中态：强调色填充 + 白字 */
+.sider-item--active,
+.sider-item--active:hover {
+  background-color: hsl(var(--heroui-primary));
+  color: hsl(var(--heroui-primary-foreground));
+}
+
+.sider-item--dragging {
+  opacity: 0.45;
+}
+
+.sider-item--no-anim {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sider-item {
+    transition: none;
   }
 }
 
-/* Dark mode */
-@media (prefers-color-scheme: dark) {
-  *::-webkit-scrollbar-thumb {
-    background: #c0c1c550;
-    border-radius: 5px;
-  }
+.sider-icon {
+  font-size: 15px;
+  flex-shrink: 0;
+  opacity: 0.7;
+}
 
-  *::-webkit-scrollbar-thumb:hover {
-    background: #c0c1c58f;
-  }
+.sider-item--active .sider-icon {
+  opacity: 1;
+}
+
+.sider-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sider-label-stack {
+  flex: 1;
+  min-width: 0;
+}
+
+.sider-label-stack .primary,
+.sider-label-stack .secondary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sider-label-stack .secondary {
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  opacity: 0.55;
+}
+
+.sider-item--active .sider-label-stack .secondary {
+  opacity: 0.8;
+}
+
+/* 计数徽标：纯文字，右对齐 */
+.sider-count {
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--heroui-foreground) / 0.4);
+  flex-shrink: 0;
+}
+
+.sider-item--active .sider-count {
+  color: hsl(var(--heroui-primary-foreground) / 0.75);
 }
 
 .sider-card-title {
-  text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Toast */
+/* 行尾的动作图标（查看配置 / 更新 / 重启核心）。
+   跟组标题上的动作同一套逻辑：常驻高亮会让十几行卡片凑出几十个等亮度
+   图标，比行标题还响。默认压暗，悬停本行或键盘聚焦进来才显形。
+   开关不走这条规则——它表达的是状态，不是可选动作。 */
+.sider-item-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-shrink: 0;
+  opacity: 0.4;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.sider-item:hover .sider-item-actions,
+.sider-item-actions:focus-within {
+  opacity: 1;
+}
+
+/* 选中行底色是主色实底，压暗会让图标糊进蓝底里，抬一档 */
+.sider-item--active .sider-item-actions {
+  opacity: 0.7;
+}
+
+.sider-item--active:hover .sider-item-actions {
+  opacity: 1;
+}
+
+/* HeroUI sm 图标按钮是 32px，在 28px 的侧栏行里会把行高顶起来 */
+.sider-item-actions button {
+  height: 24px;
+  min-width: 24px;
+  width: 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sider-item-actions {
+    transition: none;
+  }
+}
+
+/* ═══ 出站模式分段控件 ═══════════════════════════════════════════ */
+.outbound-segmented {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  border-radius: var(--heroui-radius-medium);
+  background-color: hsl(var(--heroui-foreground) / 0.07);
+  -webkit-app-region: no-drag;
+}
+
+.outbound-seg {
+  flex: 1;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--heroui-radius-small);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  cursor: default;
+  color: hsl(var(--heroui-foreground) / 0.65);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.outbound-seg:hover {
+  color: hsl(var(--heroui-foreground));
+}
+
+/* 选中段抬起：白底 + 极浅投影，macOS segmented control 的做法 */
+.outbound-seg--active,
+.outbound-seg--active:hover {
+  background-color: hsl(var(--heroui-content1));
+  color: hsl(var(--heroui-foreground));
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .outbound-seg {
+    transition: none;
+  }
+}
+
+/* ═══ 代理组 header ══════════════════════════════════════════════
+   分区标题，不是一条控件栏。所以不描边、不加底色块，只是浮在
+   页面底色上的一行字；吸顶时靠不透明底 + 模糊挡住滚过的内容。
+   ═══════════════════════════════════════════════════════════════ */
+.proxy-group-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  /* 上间距大于下间距：标题跟着下面的面板走，而不是浮在两组中间 */
+  padding: var(--sp-6) var(--sp-5) var(--sp-3);
+  cursor: default;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  -webkit-app-region: no-drag;
+  /* 0.85 挡不住滚过去的节点文字，会透出「鬼影」。macOS 的分区吸顶条
+     本质是不透明材质 + 模糊，透明度只用来透出底层颜色氛围。 */
+  background-color: hsl(var(--heroui-background) / 0.96);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+.proxy-group-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  min-width: 0;
+  color: hsl(var(--heroui-foreground));
+}
+
+/* 组内元信息（类型 / 当前节点）：默认压到几乎看不见，
+   悬停整行时才浮上来。ChatGPT 桌面版的做法是元信息不参与扫视。 */
+.proxy-group-meta {
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  min-width: 0;
+  color: hsl(var(--heroui-foreground) / 0.4);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.proxy-group-header:hover .proxy-group-meta {
+  color: hsl(var(--heroui-foreground) / 0.65);
+}
+
+/* 组标题上的行内动作（搜索 / 定位 / 测速 / 折叠箭头）。
+   常驻高亮时，几十个组就是几十组等亮度图标，扫视时比组名还响。
+   默认压到 0.45，悬停本组标题或键盘焦点进入时才完全显形。 */
+.proxy-group-actions,
+.proxy-group-chevron {
+  opacity: 0.45;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.proxy-group-header:hover .proxy-group-actions,
+.proxy-group-header:hover .proxy-group-chevron,
+.proxy-group-actions:focus-within {
+  opacity: 1;
+}
+
+/* 图标按钮压到 24px：HeroUI sm 是 32px，在 13px 的标题行里会把行高顶起来 */
+.proxy-group-actions button {
+  height: 24px;
+  min-width: 24px;
+  width: 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proxy-group-actions,
+  .proxy-group-chevron {
+    transition: none;
+  }
+}
+
+/* ═══ 代理节点面板 ═══════════════════════════════════════════════
+   每个代理组的节点区是「一块连续面板」，不是一堆小卡片。
+   面板由多个虚拟滚动行拼接而成，所以行之间必须零间距、
+   只有首/末行倒角，拼起来才是一整块。
+   ═══════════════════════════════════════════════════════════════ */
+.proxy-grid-row {
+  display: grid;
+  /* 单元格之间用极小的缝，靠悬停色块自己划界，不画线 */
+  gap: var(--sp-1);
+  margin: 0 var(--sp-4);
+  /* 纵向 2px：相邻两行的单元格不会贴在一起，选中色块也就不会连成一片 */
+  padding: var(--sp-1) var(--sp-2);
+  background-color: hsl(var(--heroui-content1));
+}
+
+.proxy-grid-row--first {
+  padding-top: var(--sp-2);
+  border-top-left-radius: var(--heroui-radius-large);
+  border-top-right-radius: var(--heroui-radius-large);
+}
+
+.proxy-grid-row--last {
+  padding-bottom: var(--sp-2);
+  border-bottom-left-radius: var(--heroui-radius-large);
+  border-bottom-right-radius: var(--heroui-radius-large);
+}
+
+/* ═══ 代理节点单元格 ═════════════════════════════════════════════
+   面板内的一格。自身无底色无描边——几百个节点各自描边就是
+   「一墙小方框」。底色只在悬停/选中时出现。
+   ═══════════════════════════════════════════════════════════════ */
+.proxy-node-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--row-h-node);
+  padding: 0 var(--sp-4);
+  border-radius: var(--heroui-radius-medium);
+  cursor: default;
+  overflow: hidden;
+  background-color: transparent;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+  -webkit-app-region: no-drag;
+}
+
+.proxy-node-item--full {
+  height: var(--row-h-node-full);
+}
+
+/* 悬停：中性灰叠加。用主色淡染会让「鼠标扫过」和「已选中」同色系，
+   分不清哪个是状态哪个是反馈。 */
+.proxy-node-item:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.06);
+}
+
+/* 选中：主色实底 + 反色文字。面板里只有一格会是这样，
+   不存在「大色块泛滥」的问题，反而是唯一需要一眼定位的目标。 */
+.proxy-node-item--selected,
+.proxy-node-item--selected:hover {
+  background-color: hsl(var(--heroui-primary));
+  color: hsl(var(--heroui-primary-foreground));
+}
+
+.proxy-node-item--fixed,
+.proxy-node-item--fixed:hover {
+  background-color: hsl(var(--heroui-warning));
+  color: hsl(var(--heroui-warning-foreground));
+}
+
+/* 选中态里的延迟读数与徽标跟着反色，不然蓝底上留一块灰字 */
+.proxy-node-item--selected .proxy-delay,
+.proxy-node-item--fixed .proxy-delay {
+  color: hsl(var(--heroui-primary-foreground) / 0.75);
+  background-color: transparent;
+}
+
+.proxy-node-item--selected .proxy-delay:hover:not(:disabled),
+.proxy-node-item--fixed .proxy-delay:hover:not(:disabled) {
+  background-color: hsl(var(--heroui-primary-foreground) / 0.2);
+  color: hsl(var(--heroui-primary-foreground));
+}
+
+.proxy-node-item--selected .proxy-tag,
+.proxy-node-item--fixed .proxy-tag {
+  background-color: hsl(var(--heroui-primary-foreground) / 0.2);
+  color: hsl(var(--heroui-primary-foreground) / 0.9);
+}
+
+.proxy-node-item--fixed .proxy-delay,
+.proxy-node-item--fixed .proxy-tag {
+  color: hsl(var(--heroui-warning-foreground) / 0.8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proxy-node-item {
+    transition: none;
+  }
+}
+
+/* 协议徽标 */
+.proxy-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: 3px;
+  font-size: 0.6875rem;
+  line-height: 1;
+  white-space: nowrap;
+  background-color: hsl(var(--heroui-foreground) / 0.07);
+  color: hsl(var(--heroui-foreground) / 0.5);
+}
+
+/* 延迟读数。
+   健康节点是常态，一整屏几百个绿色色块会盖过节点名本身；macOS 的做法是
+   颜色只标注例外。所以默认只有文字，底色留给 hover（表达「可点重测」）
+   和超时（真正需要一眼找到的异常）。 */
+.proxy-delay {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 34px;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--heroui-radius-small);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: default;
+  background-color: transparent;
+  color: hsl(var(--heroui-foreground) / 0.45);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.proxy-delay:hover:not(:disabled) {
+  background-color: hsl(var(--heroui-foreground) / 0.1);
+  color: hsl(var(--heroui-foreground) / 0.75);
+}
+
+.proxy-delay:disabled {
+  opacity: 0.4;
+}
+
+/* 未测速：弱化，不与已有读数争注意力 */
+.proxy-delay--primary {
+  color: hsl(var(--heroui-foreground) / 0.35);
+}
+
+/* 正常延迟：绿色，一眼区分健康/慢/超时 */
+.proxy-delay--success {
+  color: hsl(var(--heroui-success));
+}
+
+.proxy-delay--warning {
+  background-color: hsl(var(--heroui-warning) / 0.12);
+  color: hsl(var(--heroui-warning));
+}
+
+/* 超时是唯一需要扫视命中的状态，保留淡底 */
+.proxy-delay--danger {
+  background-color: hsl(var(--heroui-danger) / 0.12);
+  color: hsl(var(--heroui-danger));
+}
+
+.proxy-delay--danger:hover:not(:disabled) {
+  background-color: hsl(var(--heroui-danger) / 0.2);
+  color: hsl(var(--heroui-danger));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proxy-delay {
+    transition: none;
+  }
+}
+
+/* ═══ 自动切换状态条 ═════════════════════════════════════════════
+   这是一行状态文字，不是一张卡片。原先「白底 + 描边」让它跟工具栏、
+   分组吸顶条在页面顶部叠成三道横线。现在直接躺在页面底色上。
+   ═══════════════════════════════════════════════════════════════ */
+.auto-switch-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-1) var(--sp-5) var(--sp-3);
+  -webkit-app-region: no-drag;
+}
+
+.auto-switch-status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  cursor: default;
+  color: hsl(var(--heroui-foreground) / 0.7);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.auto-switch-status-dot:hover {
+  color: hsl(var(--heroui-foreground));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auto-switch-status-dot {
+    transition: none;
+  }
+}
+
+.auto-switch-status-dot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: hsl(var(--heroui-default-400));
+}
+
+.auto-switch-status-dot--running::before {
+  background-color: hsl(var(--heroui-success));
+  box-shadow: 0 0 0 3px hsl(var(--heroui-success) / 0.2);
+}
+
+.auto-switch-status-dot--paused::before {
+  background-color: hsl(var(--heroui-warning));
+}
+
+/* ═══ Toast ══════════════════════════════════════════════════════ */
 .toast-enter {
-  animation: toast-in 0.2s ease-out forwards;
+  animation: toast-in var(--dur-base) var(--ease-out) forwards;
 }
 
 .toast-exit {
-  animation: toast-out 0.15s ease-in forwards;
+  animation: toast-out var(--dur-fast) var(--ease-out) forwards;
 }
 
 @keyframes toast-in {
@@ -183,8 +808,8 @@
 }
 
 .toast-progress {
-  animation: progress-shrink linear forwards;
   width: 100%;
+  animation: progress-shrink linear forwards;
 }
 
 @keyframes progress-shrink {
@@ -193,5 +818,535 @@
   }
   to {
     width: 0%;
+  }
+}
+
+/* ═══ driver.js 导览弹层 ═════════════════════════════════════════ */
+.driver-popover {
+  background-color: hsl(var(--heroui-content1)) !important;
+  border-radius: var(--heroui-radius-large) !important;
+  color: hsl(var(--heroui-foreground)) !important;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16) !important;
+}
+
+.driver-popover a {
+  color: hsl(var(--heroui-primary)) !important;
+  text-decoration: underline !important;
+}
+
+.driver-popover-close-btn {
+  color: hsl(var(--heroui-foreground)) !important;
+}
+
+.driver-popover-progress-text {
+  color: hsl(var(--heroui-foreground) / 0.5) !important;
+}
+
+.driver-popover-prev-btn,
+.driver-popover-next-btn {
+  color: hsl(var(--heroui-primary-foreground)) !important;
+  background-color: hsl(var(--heroui-primary)) !important;
+  text-shadow: none !important;
+  border: none !important;
+  padding: var(--sp-3) var(--sp-5) !important;
+  border-radius: var(--heroui-radius-small) !important;
+  font-size: 0.75rem !important;
+}
+
+.driver-popover-arrow-side-bottom {
+  border-bottom-color: hsl(var(--heroui-content1)) !important;
+}
+
+.driver-popover-arrow-side-top {
+  border-top-color: hsl(var(--heroui-content1)) !important;
+}
+
+.driver-popover-arrow-side-left {
+  border-left-color: hsl(var(--heroui-content1)) !important;
+}
+
+.driver-popover-arrow-side-right {
+  border-right-color: hsl(var(--heroui-content1)) !important;
+}
+
+/* ═══ 开关 ═══════════════════════════════════════════════════════
+   拨钮在 macOS 上任何状态都是白的，不该跟着状态变色——之前那版按状态
+   改拨钮颜色是照着错的参照做的。真正的问题在轨道：关闭态轨道原来是
+   default-200（暗色 #2E2E31），比系统的 #39393D 更暗，白拨钮压在上面
+   对比度过高，于是一个 OFF 状态成了整屏最扎眼的点。
+   抬亮轨道，让开关整体读成一个部件，而不是深底上的一个白点。
+   ═══════════════════════════════════════════════════════════════ */
+.mac-switch-track {
+  /* 亮色 #E9E9EA：与系统关闭态轨道一致 */
+  background-color: #e9e9ea;
+}
+
+.dark .mac-switch-track {
+  background-color: #39393d;
+}
+
+/* data-selected 挂在 base（外层 label）上，不在轨道上，所以要从父级选下来 */
+[data-selected='true'] > .mac-switch-track,
+.dark [data-selected='true'] > .mac-switch-track {
+  background-color: hsl(var(--heroui-primary));
+}
+
+/* 选中行是主色实底，轨道换成半透明白，避免蓝底叠蓝控件糊成一片 */
+.sider-item--active .mac-switch-track,
+.dark .sider-item--active .mac-switch-track {
+  background-color: hsl(var(--heroui-primary-foreground) / 0.28);
+}
+
+.sider-item--active [data-selected='true'] > .mac-switch-track,
+.dark .sider-item--active [data-selected='true'] > .mac-switch-track {
+  background-color: hsl(var(--heroui-primary-foreground));
+}
+
+/* 蓝底上打开时，白轨道配白拨钮会看不见拨钮，拨钮改主色 */
+.sider-item--active [data-selected='true'] .mac-switch-thumb {
+  background-color: hsl(var(--heroui-primary));
+}
+
+/* ═══ macOS 扁平列表行 ═══════════════════════════════════════════
+   macOS 列表不用卡片堆叠，而是扁平行 + hairline 分隔线。
+   日志、规则、连接三个页面统一用这套行样式。
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 日志行 */
+.log-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-6);
+  min-height: 28px;
+  cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.log-row:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.04);
+}
+
+.log-row + .log-row {
+  border-top: 1px solid var(--hairline);
+}
+
+.log-type {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-transform: uppercase;
+  min-width: 48px;
+}
+
+.log-type--error {
+  color: hsl(var(--heroui-danger));
+}
+.log-type--warning {
+  color: hsl(var(--heroui-warning));
+}
+.log-type--info {
+  color: hsl(var(--heroui-primary));
+}
+.log-type--debug {
+  color: hsl(var(--heroui-foreground) / 0.45);
+}
+
+.log-time {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  color: hsl(var(--heroui-foreground) / 0.38);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.log-payload {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  word-break: break-all;
+  user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .log-row {
+    transition: none;
+  }
+}
+
+/* 规则行 */
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-6);
+  min-height: var(--row-h-compact);
+  cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.rule-row:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.04);
+}
+
+.rule-row + .rule-row {
+  border-top: 1px solid var(--hairline);
+}
+
+.rule-row--disabled {
+  opacity: 0.4;
+}
+
+.rule-payload {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 淡色标签 — macOS 风格极淡底 + 低对比文字 */
+.mac-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  background-color: hsl(var(--heroui-foreground) / 0.06);
+  color: hsl(var(--heroui-foreground) / 0.55);
+}
+
+.mac-tag--primary {
+  background-color: hsl(var(--heroui-primary) / 0.1);
+  color: hsl(var(--heroui-primary));
+}
+
+.mac-tag--success {
+  background-color: hsl(var(--heroui-success) / 0.1);
+  color: hsl(var(--heroui-success));
+}
+
+.mac-tag--danger {
+  background-color: hsl(var(--heroui-danger) / 0.1);
+  color: hsl(var(--heroui-danger));
+}
+
+.rule-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  color: hsl(var(--heroui-foreground) / 0.4);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rule-row {
+    transition: none;
+  }
+}
+
+/* 连接行 */
+.conn-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-6);
+  min-height: 44px;
+  cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.conn-row:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.04);
+}
+
+.conn-row + .conn-row {
+  border-top: 1px solid var(--hairline);
+}
+
+.conn-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.conn-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.conn-title {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conn-subtitle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  overflow: hidden;
+}
+
+.conn-traffic {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--heroui-foreground) / 0.45);
+  text-align: right;
+  line-height: 1.4;
+}
+
+.conn-close-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--heroui-radius-small);
+  opacity: 0;
+  color: hsl(var(--heroui-foreground) / 0.5);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+  cursor: default;
+}
+
+.conn-row:hover .conn-close-btn {
+  opacity: 1;
+}
+
+.conn-close-btn:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.08);
+  color: hsl(var(--heroui-foreground));
+}
+
+.conn-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.conn-dot--active {
+  background-color: hsl(var(--heroui-success));
+}
+
+.conn-dot--closed {
+  background-color: hsl(var(--heroui-foreground) / 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conn-row,
+  .conn-close-btn {
+    transition: none;
+  }
+}
+
+/* ═══ 列表顶部过滤栏 ══════════════════════════════════════════════
+   macOS 列表搜索：吸顶条，不是独立卡片。
+   ═══════════════════════════════════════════════════════════════ */
+.list-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background-color: hsl(var(--heroui-background) / 0.88);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* ═══ 内容区底色修正 ══════════════════════════════════════════════
+   内容区用 background 色，不是 content1。
+   content1 留给浮在其上的面板（设置卡、代理面板）。
+   ═══════════════════════════════════════════════════════════════ */
+.main {
+  background-color: hsl(var(--heroui-background));
+}
+
+/* ═══ HeroUI Input 覆盖：macOS 原生文本框 ═══════════════════════════
+   默认 flat 变体是灰底无边框，macOS 是白底 + 1px 边框 + 内凹阴影。
+   通过 data-slot 全局统一，不用逐个组件改 variant。
+   ═══════════════════════════════════════════════════════════════ */
+[data-slot='input-wrapper'] {
+  background-color: hsl(var(--heroui-content1)) !important;
+  border: 1px solid var(--hairline) !important;
+  box-shadow: inset 0 0.5px 1px hsl(var(--heroui-foreground) / 0.05) !important;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out) !important;
+}
+
+[data-slot='input-wrapper']:hover {
+  border-color: hsl(var(--heroui-foreground) / 0.22) !important;
+}
+
+[data-slot='input-wrapper'][data-focus='true'],
+[data-slot='input-wrapper']:focus-within {
+  border-color: hsl(var(--heroui-primary)) !important;
+  box-shadow:
+    0 0 0 3px hsl(var(--heroui-primary) / 0.12),
+    inset 0 0.5px 1px hsl(var(--heroui-foreground) / 0.05) !important;
+}
+
+/* ═══ HeroUI Select 触发按钮 ════════════════════════════════════════
+   与 Input 视觉对齐：白底 + hairline 边框。
+   ═══════════════════════════════════════════════════════════════ */
+button[data-slot='trigger'] {
+  background-color: hsl(var(--heroui-content1)) !important;
+  border: 1px solid var(--hairline) !important;
+  box-shadow: inset 0 0.5px 1px hsl(var(--heroui-foreground) / 0.05) !important;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out) !important;
+}
+
+button[data-slot='trigger']:hover {
+  border-color: hsl(var(--heroui-foreground) / 0.22) !important;
+}
+
+button[data-slot='trigger'][data-focus='true'],
+button[data-slot='trigger'][data-open='true'] {
+  border-color: hsl(var(--heroui-primary)) !important;
+  box-shadow:
+    0 0 0 3px hsl(var(--heroui-primary) / 0.12),
+    inset 0 0.5px 1px hsl(var(--heroui-foreground) / 0.05) !important;
+}
+
+/* ═══ HeroUI Divider 覆盖 ══════════════════════════════════════════ */
+hr[role='separator'],
+div[role='separator'] {
+  background-color: var(--hairline) !important;
+  border-color: var(--hairline) !important;
+}
+
+/* ═══ HeroUI Modal 覆盖：macOS sheet 风格 ══════════════════════════
+   稍大圆角 + 阴影加深，让弹窗更接近系统 sheet。
+   ═══════════════════════════════════════════════════════════════ */
+section[role='dialog'] {
+  border-radius: var(--heroui-radius-large) !important;
+  box-shadow:
+    0 24px 64px rgb(0 0 0 / 0.2),
+    0 0 0 1px hsl(var(--heroui-foreground) / 0.06) !important;
+}
+
+/* 弹窗内容区的 header / body / footer 去掉 HeroUI 默认内边距的差异 */
+section[role='dialog'] header {
+  padding: var(--sp-6) var(--sp-8) var(--sp-3) !important;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+section[role='dialog'] footer {
+  padding: var(--sp-3) var(--sp-8) var(--sp-6) !important;
+  gap: var(--sp-3);
+}
+
+/* 弹窗背景遮罩 — macOS 用更淡的模糊，不是厚重的黑幕 */
+[data-slot='backdrop'] {
+  background-color: rgb(0 0 0 / 0.25) !important;
+  backdrop-filter: blur(8px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(180%) !important;
+}
+
+/* ═══ HeroUI Popover/Dropdown 覆盖 ═════════════════════════════════ */
+[data-slot='content'][role='listbox'],
+[data-slot='content'][role='dialog'] {
+  border-radius: var(--heroui-radius-medium) !important;
+  border: 1px solid var(--hairline) !important;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12) !important;
+}
+
+/* ═══ HeroUI Button 覆盖 ═══════════════════════════════════════════
+   flat/bordered 按钮默认底色太灰，改为半透明轻底色，悬停才加深。
+   ═══════════════════════════════════════════════════════════════ */
+button[data-slot='base'][data-variant='flat'] {
+  background-color: hsl(var(--heroui-foreground) / 0.06);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+button[data-slot='base'][data-variant='flat']:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.1);
+}
+
+button[data-slot='base'][data-variant='bordered'] {
+  border-color: var(--hairline);
+  background-color: transparent;
+}
+
+button[data-slot='base'][data-variant='bordered']:hover {
+  background-color: hsl(var(--heroui-foreground) / 0.04);
+  border-color: hsl(var(--heroui-foreground) / 0.22);
+}
+
+/* ═══ HeroUI Tabs 覆盖 ═════════════════════════════════════════════
+   macOS tab 风格：扁平底色槽 + 突起选中 tab。
+   ═══════════════════════════════════════════════════════════════ */
+[role='tablist'] {
+  padding: var(--sp-1);
+  border-radius: var(--heroui-radius-medium);
+  background-color: hsl(var(--heroui-foreground) / 0.06);
+  gap: var(--sp-1);
+}
+
+[role='tab'] {
+  border-radius: var(--heroui-radius-small);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+[role='tab']:hover:not([data-selected='true']) {
+  background-color: hsl(var(--heroui-foreground) / 0.08);
+}
+
+/* 选中 tab 浮起：白底 + 轻阴影 */
+[role='tab'][data-selected='true'] {
+  background-color: hsl(var(--heroui-content1));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+/* ═══ HeroUI Badge 覆盖 ════════════════════════════════════════════
+   徽标默认底色太浓，改为极淡背景。
+   ═══════════════════════════════════════════════════════════════ */
+[data-slot='badge-content'] {
+  background-color: hsl(var(--heroui-foreground) / 0.08);
+  color: hsl(var(--heroui-foreground) / 0.7);
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='input-wrapper'],
+  button[data-slot='trigger'],
+  button[data-slot='base'],
+  [role='tab'] {
+    transition: none !important;
   }
 }

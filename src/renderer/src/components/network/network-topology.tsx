@@ -555,11 +555,11 @@ const NetworkTopologyCard: React.FC = () => {
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-success/15 text-success">
             <IoGitNetworkOutline size={18} />
           </div>
-          <h3 className="text-[15px] font-semibold">{t('network.topology.title')}</h3>
+          <h3 className="text-large font-semibold">{t('network.topology.title')}</h3>
         </div>
         <div className="flex items-center gap-2">
           {/* Stats */}
-          <div className="hidden flex-wrap gap-x-2 text-[12px] text-foreground/50 sm:flex">
+          <div className="hidden flex-wrap gap-x-2 text-small text-foreground/50 sm:flex">
             <span>
               {stats.clientCount} {t('network.topology.clients')}
             </span>
@@ -592,7 +592,7 @@ const NetworkTopologyCard: React.FC = () => {
       </div>
 
       {/* Legend */}
-      <div className="mb-3 flex flex-wrap gap-3 text-[12px] text-foreground/60">
+      <div className="mb-3 flex flex-wrap gap-3 text-small text-foreground/60">
         <span className="flex items-center gap-1">
           <IoGitNetworkOutline className="text-success" size={13} />
           {t('network.topology.proxyGroups')}

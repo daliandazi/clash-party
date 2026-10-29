@@ -10,9 +10,9 @@ import {
   ModalHeader,
   Select,
   SelectItem,
-  Switch,
   Textarea
 } from '@heroui/react'
+import BorderSwitch from '@renderer/components/base/border-switch'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { restartAutoProxySwitch } from '@renderer/utils/ipc'
 import { useEffect, useMemo, useState } from 'react'
@@ -277,27 +277,30 @@ const AutoSwitchModal: React.FC<AutoSwitchModalProps> = (props) => {
             </div>
           ) : null}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Switch isSelected={draft.enabled} onValueChange={(enabled) => patchDraft({ enabled })}>
+            <BorderSwitch
+              isSelected={draft.enabled}
+              onValueChange={(enabled) => patchDraft({ enabled })}
+            >
               {t('proxies.autoSwitch.enabled')}
-            </Switch>
-            <Switch
+            </BorderSwitch>
+            <BorderSwitch
               isSelected={draft.closeConnectionsOnSwitch}
               onValueChange={(closeConnectionsOnSwitch) => patchDraft({ closeConnectionsOnSwitch })}
             >
               {t('proxies.autoSwitch.closeConnections')}
-            </Switch>
-            <Switch
+            </BorderSwitch>
+            <BorderSwitch
               isSelected={draft.retryTimeoutOnce}
               onValueChange={(retryTimeoutOnce) => patchDraft({ retryTimeoutOnce })}
             >
               {t('proxies.autoSwitch.retryTimeoutOnce')}
-            </Switch>
-            <Switch
+            </BorderSwitch>
+            <BorderSwitch
               isSelected={draft.loadBalanceMode ?? false}
               onValueChange={(loadBalanceMode) => patchDraft({ loadBalanceMode })}
             >
               {t('proxies.autoSwitch.loadBalanceMode')}
-            </Switch>
+            </BorderSwitch>
             {draft.loadBalanceMode ? (
               <Input
                 size="sm"
@@ -430,7 +433,7 @@ const AutoSwitchModal: React.FC<AutoSwitchModalProps> = (props) => {
             {draft.regions.map((region, index) => (
               <div key={region.id} className="rounded-lg border border-default-200 p-3">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <Switch
+                  <BorderSwitch
                     size="sm"
                     isSelected={region.enabled}
                     onValueChange={(enabled) => updateRegion(index, { enabled })}

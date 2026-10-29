@@ -60,7 +60,7 @@ const TrafficDetailsTable: React.FC<Props> = ({
   }
 
   const SortIcon: React.FC<{ field: SortField }> = ({ field }) => (
-    <span className={`ml-0.5 text-[10px] ${sortField === field ? 'text-primary' : 'opacity-30'}`}>
+    <span className={`ml-0.5 text-tiny ${sortField === field ? 'text-primary' : 'opacity-30'}`}>
       {sortField === field ? (sortAsc ? '▲' : '▼') : '⇅'}
     </span>
   )
@@ -154,7 +154,7 @@ const TrafficDetailsTable: React.FC<Props> = ({
                               {sub.label}
                             </span>
                           </div>
-                          <div className="mt-0.5 flex gap-3 pl-5 text-[10px] text-foreground/40 lg:hidden">
+                          <div className="mt-0.5 flex gap-3 pl-5 text-tiny text-foreground/40 lg:hidden">
                             <span>↑ {calcTraffic(sub.upload)}</span>
                             <span>↓ {calcTraffic(sub.download)}</span>
                           </div>
@@ -183,10 +183,10 @@ const TrafficDetailsTable: React.FC<Props> = ({
                                 {(proxyStatsMap[compositeKey] ?? []).map((item) => (
                                   <div
                                     key={item.label}
-                                    className="flex flex-col gap-1 rounded-lg border border-foreground/10 bg-content2/50 p-2.5 text-[10px]"
+                                    className="flex flex-col gap-1 rounded-lg border border-foreground/10 bg-content2/50 p-2.5 text-tiny"
                                   >
                                     <span
-                                      className="truncate font-mono font-bold text-secondary text-[10px]"
+                                      className="truncate font-mono font-bold text-secondary text-tiny"
                                       title={item.label}
                                     >
                                       {item.label}
