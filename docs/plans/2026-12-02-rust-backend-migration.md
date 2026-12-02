@@ -29,11 +29,11 @@ Node 在内存里缓存了 `config.yaml`、`mihomo.yaml`、`profile.yaml`、`ove
 | 0    | 删除 Sub-Store                                                                             | ✅   |
 | 1    | 路由层，以及窗口和系统类命令                                                               | ✅   |
 | 2    | 无副作用的文件读写                                                                         | ✅   |
-| 3    | Node 通信基础设施、托盘、悬浮窗、全局快捷键、复制环境变量、Dock 图标                       |      |
-| 4    | 系统代理、PAC、SSID、开机启动、DNS、TUN 权限                                               |      |
-| 5    | 定时任务：订阅更新、自动切换、运行健康、备份（WebDAV/本地/Gist）、插件、更新检查、主题下载 |      |
-| 6    | 配置读写、profile 生成（factory，JS 覆写用 rquickjs）、内核进程管理、mihomoApi 与事件流    |      |
-| 7    | 删除 `src/node-backend`、shim、`build:node`/bun，以及 sidecar 配置                         |      |
+| 3    | Node 通信基础设施、托盘、悬浮窗、全局快捷键、复制环境变量、Dock 图标                       | ✅   |
+| 4    | 系统代理、PAC、SSID、开机启动、DNS、TUN 权限                                               | ✅   |
+| 5    | 定时任务：订阅更新、自动切换、运行健康、备份（WebDAV/本地/Gist）、插件、更新检查、主题下载 | ✅   |
+| 6    | 配置读写、profile 生成（factory，JS 覆写用 rquickjs）、内核进程管理、mihomoApi 与事件流    | ✅   |
+| 7    | 删除 `src/node-backend`、shim、`build:node`/bun，以及 sidecar 配置                         | ✅   |
 
 每个阶段开始前，先把对应 TS 模块的测试改写成 Rust 测试作为行为基准。
 

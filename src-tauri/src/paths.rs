@@ -1,5 +1,5 @@
 //! 数据目录内的文件路径，与 `src/main/utils/dirs.ts` 保持一致。
-//! 数据目录与传给 node-backend 的 `NODE_BACKEND_DATA_DIR` 相同（Tauri `app_data_dir()`）。
+//! 数据目录为 Tauri `app_data_dir()`。
 
 use std::path::{Path, PathBuf};
 
@@ -83,7 +83,7 @@ pub fn core_path(core: &str) -> PathBuf {
 }
 
 /// 资源目录：打包时为 `Contents/Resources`，dev 模式为项目根 `extra`。
-/// 与 sidecar 里传给 node 的 `NODE_BACKEND_RESOURCES_DIR` 一致。
+/// 与 `src/main/utils/dirs.ts` 的 `resourcesDir()` 一致。
 fn resources_dir() -> PathBuf {
     let exe_path = std::env::current_exe().unwrap_or_default();
     let Some(exe_dir) = exe_path.parent() else {

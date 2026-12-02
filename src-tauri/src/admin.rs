@@ -1,25 +1,14 @@
 //! 管理员权限检测（对照 `src/main/core/admin.ts`）。
 
-use std::sync::Mutex;
+#[cfg(target_os = "windows")]
+use std::sync::{LazyLock, Mutex};
 
 #[cfg(target_os = "windows")]
 use tokio::process::Command;
 
 /// admin 状态在进程生命周期内不变，永久缓存。
-static ADMIN_PRIVILEGE: std::sync::LazyLock<Mutex<Option<bool>>> =
-    std::sync::LazyLock::new(|| Mutex::new(None));
-
-/// lifecycle.ts 的同步检测结果直接填入缓存，避免重复跑 fltmc。
-pub fn prime_admin_privileges_cache(value: bool) {
-    let mut guard = match ADMIN_PRIVILEGE.lock() {
-        Ok(g) => g,
-        Err(_) => return,
-    };
-    if guard.is_none() {
-        *guard = Some(value);
-        log::info!("Admin privileges primed from sync check: {value}");
-    }
-}
+#[cfg(target_os = "windows")]
+static ADMIN_PRIVILEGE: LazyLock<Mutex<Option<bool>>> = LazyLock::new(|| Mutex::new(None));
 
 #[cfg(target_os = "windows")]
 pub async fn check_admin_privileges() -> Result<bool, String> {

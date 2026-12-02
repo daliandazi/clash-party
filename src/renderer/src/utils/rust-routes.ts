@@ -3,7 +3,7 @@
  *
  * 前端仍按 Electron 风格调用 `invoke(channel, ...args)`；这里把位置参数映射成
  * Tauri command 的具名参数（Tauri 会把 camelCase 键转换为 Rust 的 snake_case 参数）。
- * 不在表中的 channel 继续走 node-backend。迁移计划见 docs/plans/2026-12-02-rust-backend-migration.md
+ * 迁移计划见 docs/plans/2026-12-02-rust-backend-migration.md
  */
 
 export interface RustRoute {
@@ -166,7 +166,55 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
     args: ([title, message]) => ({ title, message })
   },
   openUWPTool: { command: 'open_uwp_tool_cmd', args: noArgs },
-  setupFirewall: { command: 'setup_firewall_cmd', args: noArgs }
+  setupFirewall: { command: 'setup_firewall_cmd', args: noArgs },
+  webdavBackup: { command: 'webdav_backup_cmd', args: noArgs },
+  webdavRestore: { command: 'webdav_restore_cmd', args: ([filename]) => ({ filename }) },
+  listWebdavBackups: { command: 'list_webdav_backups_cmd', args: noArgs },
+  webdavDelete: { command: 'webdav_delete_cmd', args: ([filename]) => ({ filename }) },
+  reinitWebdavBackupScheduler: { command: 'reinit_webdav_backup_scheduler_cmd', args: noArgs },
+  exportLocalBackup: { command: 'export_local_backup_cmd', args: noArgs },
+  importLocalBackup: { command: 'import_local_backup_cmd', args: noArgs },
+  getGistUrl: { command: 'get_gist_url_cmd', args: noArgs },
+  generateGistAgeKeyPair: { command: 'generate_gist_age_key_pair_cmd', args: noArgs },
+  exportGistAgeSecretKey: { command: 'export_gist_age_secret_key_cmd', args: noArgs },
+  previewPlugin: { command: 'preview_plugin', args: ([fileBytesB64]) => ({ fileBytesB64 }) },
+  installPlugin: { command: 'install_plugin', args: ([fileBytesB64]) => ({ fileBytesB64 }) },
+  loginPlugin: { command: 'login_plugin', args: ([id]) => ({ id }) },
+  removePlugin: { command: 'remove_plugin', args: ([id]) => ({ id }) },
+  updatePluginProfile: {
+    command: 'update_plugin_profile',
+    args: ([id, force]) => ({ id, force })
+  },
+  patchPluginItem: { command: 'resolve_patch_plugin_item', args: ([id, patch]) => ({ id, patch }) },
+  startMonitor: { command: 'start_monitor_cmd', args: noArgs },
+  checkUpdate: { command: 'check_update_cmd', args: noArgs },
+  downloadAndInstallUpdate: {
+    command: 'download_and_install_update_cmd',
+    args: ([version]) => ({ version })
+  },
+  fetchMihomoTags: {
+    command: 'fetch_mihomo_tags_cmd',
+    args: ([forceRefresh]) => ({ forceRefresh })
+  },
+  installSpecificMihomoCore: {
+    command: 'install_specific_mihomo_core_cmd',
+    args: ([version]) => ({ version })
+  },
+  clearMihomoVersionCache: { command: 'clear_mihomo_version_cache_cmd', args: noArgs },
+  resolveThemes: { command: 'resolve_themes_cmd', args: noArgs },
+  fetchThemes: { command: 'fetch_themes_cmd', args: noArgs },
+  importThemes: { command: 'import_themes_cmd', args: ([files]) => ({ files }) },
+  applyTheme: { command: 'apply_theme_cmd', args: ([theme]) => ({ theme }) },
+  fetchIPInfo: { command: 'fetch_ip_info_cmd', args: ([url]) => ({ url }) },
+  measureLatency: { command: 'measure_latency_cmd', args: ([url]) => ({ url }) },
+  getImageDataURL: { command: 'get_image_data_url_cmd', args: ([url]) => ({ url }) },
+  getIconDataURL: { command: 'get_icon_data_url_cmd', args: ([appPath]) => ({ appPath }) },
+  getAppName: { command: 'get_app_name_cmd', args: ([appPath]) => ({ appPath }) },
+  changeLanguage: { command: 'change_language_cmd', args: ([lng]) => ({ lng }) },
+  setTitleBarOverlay: { command: 'set_title_bar_overlay_cmd', args: ([overlay]) => ({ overlay }) },
+  resetAppConfig: { command: 'reset_app_config_cmd', args: noArgs },
+  setNativeTheme: { command: 'set_native_theme_cmd', args: ([theme]) => ({ theme }) },
+  createHeapSnapshot: { command: 'create_heap_snapshot_cmd', args: noArgs }
 }
 
 export function resolveRustRoute(channel: string, args: unknown[]): RustRoute | null {
@@ -174,3 +222,6 @@ export function resolveRustRoute(channel: string, args: unknown[]): RustRoute | 
   const route = routes[channel]
   return { command: route.command, args: route.args(args) }
 }
+
+/** 已迁到 Rust 的 IPC channel 集合（供 vitest 校验 IpcApi 覆盖）。 */
+export const ROUTED_CHANNELS: ReadonlySet<string> = new Set(Object.keys(routes))

@@ -55,6 +55,49 @@ fn parse_identities(secret_key: &str) -> Vec<Box<dyn age::Identity>> {
     boxed
 }
 
+/// `encryptAgeContent`：用 recipient 列表加密并用 armor 输出（对照 `src/main/utils/age.ts`）。
+#[allow(deprecated)]
+pub fn encrypt_age_content(content: &str, recipient: &str, label: &str) -> Result<String, String> {
+    let recipients = parse_age_recipients(recipient);
+    if recipients.is_empty() {
+        return Err(format!("Age encrypted {label} requires an age recipient"));
+    }
+
+    // 把每个 recipient 字符串解析为 age::x25519::Recipient。
+    let parsed: Result<Vec<age::x25519::Recipient>, String> = recipients
+        .iter()
+        .map(|r| {
+            r.parse::<age::x25519::Recipient>()
+                .map_err(|e| format!("Failed to encrypt age {label}: invalid recipient: {e}"))
+        })
+        .collect();
+    let parsed = parsed?;
+    let refs: Vec<&dyn age::Recipient> = parsed.iter().map(|r| r as &dyn age::Recipient).collect();
+
+    let encryptor = age::Encryptor::with_recipients(refs.into_iter())
+        .map_err(|e| format!("Failed to encrypt age {label}: {e}"))?;
+
+    use std::io::Write;
+    let mut out = Vec::new();
+    let mut writer = encryptor
+        .wrap_output(
+            age::armor::ArmoredWriter::wrap_output(&mut out, age::armor::Format::AsciiArmor)
+                .map_err(|e| format!("Failed to encrypt age {label}: {e}"))?,
+        )
+        .map_err(|e| format!("Failed to encrypt age {label}: {e}"))?;
+    writer
+        .write_all(content.as_bytes())
+        .map_err(|e| format!("Failed to encrypt age {label}: {e}"))?;
+    let armor = writer
+        .finish()
+        .map_err(|e| format!("Failed to encrypt age {label}: {e}"))?;
+    armor
+        .finish()
+        .map_err(|e| format!("Failed to encrypt age {label}: {e}"))?;
+
+    String::from_utf8(out).map_err(|e| format!("Failed to encrypt age {label}: {e}"))
+}
+
 /// `decryptAgeContent`：非 armored 原样返回；否则用 age identity 解密。
 pub fn decrypt_age_content(content: &str, secret_key: &str, label: &str) -> Result<String, String> {
     if !is_age_armored(content) {
@@ -125,6 +168,27 @@ mod tests {
             decrypt_age_content("proxies: []", "", "profile").unwrap(),
             "proxies: []"
         );
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn encrypt_then_decrypt_roundtrip() {
+        use age::secrecy::ExposeSecret as _;
+        let identity = age::x25519::Identity::generate();
+        let recipient = identity.to_public().to_string();
+        let secret = identity.to_string();
+        let secret_str = secret.expose_secret();
+
+        let armored = encrypt_age_content("proxies: []", &recipient, "config").unwrap();
+        assert!(is_age_armored(&armored));
+        let decrypted = decrypt_age_content(&armored, secret_str, "config").unwrap();
+        assert_eq!(decrypted, "proxies: []");
+    }
+
+    #[test]
+    fn encrypt_requires_a_recipient() {
+        let err = encrypt_age_content("x", "", "config").unwrap_err();
+        assert!(err.contains("requires an age recipient"), "{err}");
     }
 
     #[test]

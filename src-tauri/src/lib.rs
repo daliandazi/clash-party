@@ -5,6 +5,7 @@ mod age;
 mod app_config;
 mod auto_proxy_switch;
 mod autorun;
+mod backup;
 mod commands;
 mod config;
 mod core_log;
@@ -16,35 +17,38 @@ mod factory;
 mod files;
 mod floating;
 mod fsutil;
+mod gist;
+mod github;
 mod glass;
 mod i18n;
+mod icon;
+mod init;
 mod merge;
 mod mihomo_api;
 mod misc;
-mod node_client;
+mod network;
 mod pac;
 mod paths;
 mod permissions;
+mod plugin;
 mod port_fallback;
 mod profile_updater;
 mod runtime_health;
-mod rust_bridge;
 mod shortcut;
-mod sidecar;
 mod ssid;
 mod sysproxy;
 mod system;
+mod system_handlers;
 mod template;
+mod theme;
 mod timers;
 mod tray;
+mod updater;
 mod yaml;
 
 use std::time::Duration;
 
 use tauri::Manager;
-
-/// 退出时等待 node-backend 清理的上限；Node 侧 helper 超时为 750ms。
-const NODE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn run() {
     env_logger::init();
@@ -52,8 +56,13 @@ pub fn run() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let builder = tauri::Builder::default()
         // single-instance 必须最先注册
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             commands::show_main(app);
+            // 打开 .cpx 文件（open-file / second-instance）→ 向渲染层发 openPluginFile 事件。
+            let app_handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                plugin::file::emit_open_plugin_file(&app_handle, &argv).await;
+            });
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -71,8 +80,6 @@ pub fn run() {
             commands::open_devtools,
             commands::relaunch_app,
             commands::quit_app,
-            commands::get_node_backend_port,
-            commands::get_node_ws_port,
             system::get_version,
             system::get_platform,
             system::read_text_file,
@@ -188,6 +195,43 @@ pub fn run() {
             permissions::show_error_dialog_cmd,
             misc::open_uwp_tool_cmd,
             misc::setup_firewall_cmd,
+            backup::webdav_backup_cmd,
+            backup::webdav_restore_cmd,
+            backup::list_webdav_backups_cmd,
+            backup::webdav_delete_cmd,
+            backup::reinit_webdav_backup_scheduler_cmd,
+            backup::export_local_backup_cmd,
+            backup::import_local_backup_cmd,
+            gist::get_gist_url_cmd,
+            gist::generate_gist_age_key_pair_cmd,
+            gist::export_gist_age_secret_key_cmd,
+            plugin::index::preview_plugin,
+            plugin::index::install_plugin,
+            plugin::index::login_plugin,
+            plugin::index::remove_plugin,
+            plugin::index::update_plugin_profile,
+            plugin::index::resolve_patch_plugin_item,
+            theme::resolve_themes_cmd,
+            theme::fetch_themes_cmd,
+            theme::import_themes_cmd,
+            theme::apply_theme_cmd,
+            github::fetch_mihomo_tags_cmd,
+            github::install_specific_mihomo_core_cmd,
+            github::clear_mihomo_version_cache_cmd,
+            updater::check_update_cmd,
+            updater::download_and_install_update_cmd,
+            network::fetch_ip_info_cmd,
+            network::measure_latency_cmd,
+            network::get_image_data_url_cmd,
+            icon::get_app_name_cmd,
+            icon::get_icon_data_url_cmd,
+            system_handlers::change_language_cmd,
+            system_handlers::set_title_bar_overlay_cmd,
+            system_handlers::reset_app_config_cmd,
+            system_handlers::set_native_theme_cmd,
+            system_handlers::create_heap_snapshot_cmd,
+            system_handlers::start_monitor_cmd,
+            events::emit_config_event,
         ])
         .on_window_event(|window, event| {
             // 与 Electron 版一致：关闭主窗口只是隐藏，托盘仍可唤回
@@ -209,52 +253,23 @@ pub fn run() {
             }
 
             // 阶段 4a：启动 rust-bridge 反向通道，拿到端口/token 后再启动 node-backend。
-            let app_for_sidecar = app_handle.clone();
-            let app_for_bridge = app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                match rust_bridge::start(app_for_bridge).await {
-                    Ok((port, token)) => {
-                        sidecar::set_rust_bridge(port, token);
-                        sidecar::start_node_backend(&app_for_sidecar).await;
-                    }
-                    Err(e) => {
-                        log::error!("Failed to start rust-bridge: {e}");
-                        // 仍继续启动 node（proxy 相关功能退化，但不阻碍其它流程）
-                        sidecar::start_node_backend(&app_for_sidecar).await;
-                    }
-                }
-            });
-
-            // 订阅 node 事件（影响托盘的 channel 重建菜单/刷新图标）。
-            node_client::subscribe_events(app_handle.clone());
-
-            // L2：Rust 驱动内核启动。等 node initBasic 完成（端口就绪）后再拉内核，
-            // 保证默认配置/目录已就绪；Node 侧 startup.ts 的 startCoreForStartup 经 shim
-            // 走 Rust，检测到 hasCoreProcess 后自动跳过，不会二次启动。
+            // L2：Rust 初始化（建目录/默认配置/迁移，对应 Node 的 initBasic），完成后驱动内核启动。
+            let app_for_init = app_handle.clone();
             let app_for_core = app_handle.clone();
             tauri::async_runtime::spawn(async move {
-                core_manager::begin_core_initialization();
-                // 等 node 端口就绪（initBasic 完成），最多 10s
-                let mut ready = false;
-                for _ in 0..50 {
-                    if crate::sidecar::get_port().is_some() {
-                        ready = true;
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(200)).await;
+                if let Err(e) = crate::init::init_basic(&app_for_init).await {
+                    log::error!("initBasic failed: {e}");
                 }
-                let can_start = if ready {
+
+                core_manager::begin_core_initialization();
+                let can_start =
                     match core_manager::start_core_for_startup(app_for_core.clone()).await {
                         Ok(()) => true,
                         Err(e) => {
                             log::error!("Core startup failed: {e}");
                             false
                         }
-                    }
-                } else {
-                    log::warn!("Node backend not ready, skipping core startup");
-                    false
-                };
+                    };
                 core_manager::complete_core_initialization(can_start);
 
                 if can_start {
@@ -271,6 +286,10 @@ pub fn run() {
                     });
                     tauri::async_runtime::spawn(async move {
                         crate::runtime_health::start_runtime_diagnostics().await;
+                    });
+                    tauri::async_runtime::spawn(async move {
+                        // L3 part B：WebDAV 定时备份改由 Rust 驱动（对照 startup.ts）
+                        crate::backup::init_webdav_backup_scheduler(&app_for_core).await;
                     });
                 }
             });
@@ -312,8 +331,7 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                // L2：Rust 自己管理内核，退出时先停内核（recoverDNS force 清理仍走 node），
-                // 再关系统代理，最后停 node。
+                // Rust 自己管理内核与系统代理，退出时先停内核再关系统代理。
                 if let Ok(data_dir) = paths::data_dir(app) {
                     tauri::async_runtime::block_on(async move {
                         let _ = tokio::time::timeout(Duration::from_secs(3), async {
@@ -328,7 +346,6 @@ pub fn run() {
                     });
                 }
                 tauri::async_runtime::block_on(runtime_health::stop_runtime_diagnostics());
-                sidecar::stop_node_backend(NODE_SHUTDOWN_TIMEOUT);
             }
         });
 }

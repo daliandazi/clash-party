@@ -2,8 +2,7 @@
 //!
 //! Rust 现在自己启动/停止 mihomo 内核（替换 node-backend 的 startup.ts startCoreForStartup
 //! 与 entry.ts stopCoreForExit）。内核进程、就绪等待、pid 文件、自动重启、端口回退、
-//! 轻量模式都在这里实现。DNS（setPublicDNS / recoverDNS）仍由 node-backend 承担，经
-//! `node_client` 委托；系统代理由 Rust 的 `sysproxy` 承担。
+//! 轻量模式、DNS（setPublicDNS / recoverDNS）与系统代理（`sysproxy`）都在这里或由 Rust 承担。
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -900,13 +899,14 @@ async fn start_api_streams() {
 fn complete_core_startup(app: &tauri::AppHandle, log_level: &str) {
     crate::events::notify(app, "groupsUpdated");
     crate::events::notify(app, "rulesUpdated");
-    // 运行时配置同步到 Gist（gistApi 仍在 Node），并 patch log-level（对照 TS）。
+    // 运行时配置同步到 Gist（已迁到 Rust），并 patch log-level（对照 TS）。
     let app = app.clone();
     let log_level = log_level.to_string();
     tauri::async_runtime::spawn(async move {
-        let _ = crate::node_client::invoke("scheduleRuntimeConfigUpload", json!([])).await;
+        if let Err(e) = crate::gist::upload_runtime_config_if_changed(&app).await {
+            log::warn!("[Manager] Failed to sync runtime config to Gist: {e}");
+        }
         let _ = crate::mihomo_api::patch_mihomo_config(json!({ "log-level": log_level })).await;
-        let _ = app;
     });
 }
 
@@ -1273,8 +1273,8 @@ pub async fn quit_without_core(app: tauri::AppHandle) {
     if !keep_core_alive(app.clone()).await {
         return;
     }
-    // startMonitor(true)（Windows 流量监控进程）仍在 Node，经 node_client 委托
-    let _ = crate::node_client::invoke("startMonitor", json!([true])).await;
+    // startMonitor(true)（Windows 流量监控进程）→ Rust 直接调用。
+    let _ = crate::system_handlers::start_monitor(&app).await;
     log::info!("Exiting main process, core will continue running in background");
     app.exit(0);
 }

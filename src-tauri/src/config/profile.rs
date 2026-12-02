@@ -1,5 +1,5 @@
 //! `profile.yaml`：profile item CRUD，语义对照 `src/main/config/profile.ts`。
-//! 需要下载/内核重启（changeCurrentProfile、addProfileItem 的 generateProfile）通过 node_client。
+//! 需要下载/内核重启（changeCurrentProfile、addProfileItem 的 generateProfile）直接调 Rust 实现。
 
 use serde_json::Value;
 use tauri::{AppHandle, Runtime};
@@ -193,7 +193,7 @@ pub async fn update_profile_item<R: Runtime>(app: AppHandle<R>, item: Value) -> 
     update_profile_item_impl(&app, item).await
 }
 
-/// `removeProfileItem` 核心逻辑。内核重启走 node_client。
+/// `removeProfileItem` 核心逻辑。内核重启直接调 Rust core_manager。
 pub async fn remove_profile_item_impl<R: Runtime>(
     app: &AppHandle<R>,
     id: String,
@@ -206,13 +206,14 @@ pub async fn remove_profile_item_impl<R: Runtime>(
 
     let mut config = load(app, true).await?;
     let mut should_restart = false;
+    let mut removed_item: Option<Value> = None;
     let current_was_removed = config.get("current").and_then(|v| v.as_str()) == Some(id.as_str());
     if let Some(items) = config.get_mut("items").and_then(|v| v.as_array_mut()) {
         let idx = items
             .iter()
             .position(|i| i.get("id").and_then(|v| v.as_str()) == Some(id.as_str()));
         if let Some(idx) = idx {
-            items.remove(idx);
+            removed_item = Some(items.remove(idx));
         }
         if current_was_removed {
             should_restart = true;
@@ -243,6 +244,20 @@ pub async fn remove_profile_item_impl<R: Runtime>(
     let work = data_dir_join(&dir, &format!("work/{id}"));
     let _ = std::fs::remove_dir_all(&work);
     emit_profile_config_updated(app);
+
+    // 插件 profile 级联（对照 TS `removeProfileItem`）：revoke 设备 → 删 vault → 删插件记录。
+    if let Some(removed) = &removed_item
+        && removed.get("type").and_then(|v| v.as_str()) == Some("plugin")
+        && let Some(plugin_id) = removed
+            .get("pluginId")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+    {
+        // best-effort 通知服务端解绑设备（需 vault）；失败不阻塞本地删除。
+        crate::plugin::index::revoke_plugin_device_impl(app, plugin_id).await;
+        crate::config::plugin::remove_plugin_item_impl(app, plugin_id.to_string()).await?;
+        crate::plugin::vault::remove_vault(&dir, plugin_id).await?;
+    }
     Ok(())
 }
 

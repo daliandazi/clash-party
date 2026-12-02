@@ -1,8 +1,7 @@
 //! 托盘、菜单与图标的迁移（阶段 3a）。
 //!
-//! 菜单结构与 `src/main/resolve/tray.ts` 的 `buildContextMenu` 一致。托盘相关动作
-//! 通过 `node_client` 调 node-backend（配置/内核逻辑最后一批迁），只读字段直接读
-//! `config.yaml` / `mihomo.yaml` / `profile.yaml`。
+//! 菜单结构与 `src/main/resolve/tray.ts` 的 `buildContextMenu` 一致。菜单动作直接调 Rust
+//! 实现（配置/内核/权限），只读字段直接读 `config.yaml` / `mihomo.yaml` / `profile.yaml`。
 
 use std::path::Path;
 
@@ -15,7 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::app_config::{self, AppConfig, TrayIconStatus};
-use crate::{events, i18n, node_client, paths};
+use crate::{events, i18n, paths};
 
 const TRAY_ID: &str = "main-tray";
 
@@ -266,7 +265,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
         });
     });
 
-    // 菜单只在配置/内核事件和菜单动作之后重建（见 node_client 与各 handler）。
+    // 菜单只在配置/内核事件和菜单动作之后重建。
     // 不能在点击时重建：macOS 弹出菜单期间 set_menu 会把正在显示的菜单换掉，
     // 用户点到的是旧菜单，事件 id 失效，表现为点了没反应。
     tray.on_tray_icon_event(|tray, event| {
@@ -744,7 +743,8 @@ async fn open_directory<R: Runtime>(app: &AppHandle<R>, id: &str) {
 }
 
 async fn switch_mode<R: Runtime>(app: &AppHandle<R>, mode: &str) {
-    let _ = node_client::invoke("patchControledMihomoConfig", json!([{ "mode": mode }])).await;
+    let _ = crate::config::mihomo::patch_controled_mihomo_config_impl(app, json!({ "mode": mode }))
+        .await;
     let _ = crate::mihomo_api::patch_mihomo_config(json!({ "mode": mode })).await;
     events::notify(app, "controledMihomoConfigUpdated");
     events::notify(app, "groupsUpdated");
@@ -753,14 +753,11 @@ async fn switch_mode<R: Runtime>(app: &AppHandle<R>, mode: &str) {
 }
 
 async fn toggle_sysproxy<R: Runtime>(app: &AppHandle<R>, enable: bool) {
-    // 阶段 4a：系统代理切到 Rust 实现；配置写入仍走 node（config 未迁）。
     let data_dir = paths::data_dir(app).unwrap_or_default();
     let _ = crate::sysproxy::trigger_sys_proxy(data_dir, enable, false, None).await;
-    let _ = node_client::invoke(
-        "patchAppConfig",
-        json!([{ "sysProxy": { "enable": enable } }]),
-    )
-    .await;
+    let _ =
+        crate::config::app::patch_app_config_impl(app, json!({ "sysProxy": { "enable": enable } }))
+            .await;
     events::notify(app, "appConfigUpdated");
     // 失败时忽略，菜单和图标仍要刷新
     rebuild_tray_menu(app);
@@ -770,14 +767,18 @@ async fn toggle_sysproxy<R: Runtime>(app: &AppHandle<R>, enable: bool) {
 async fn toggle_tun<R: Runtime>(app: &AppHandle<R>, enable: bool) {
     if enable {
         let has_perms = matches!(
-            node_client::invoke("checkMihomoCorePermissions", json!([])).await,
-            Ok(Value::Bool(true))
+            crate::permissions::check_mihomo_core_permissions(app).await,
+            Ok(true)
         );
         if !has_perms {
             let granted = if cfg!(windows) {
-                (node_client::invoke("restartAsAdmin", json!([])).await).is_ok()
+                crate::permissions::restart_as_admin(app.clone(), true)
+                    .await
+                    .is_ok()
             } else {
-                (node_client::invoke("requestTunPermissions", json!([])).await).is_ok()
+                crate::permissions::request_tun_permissions(app.clone())
+                    .await
+                    .is_ok()
             };
             if !granted {
                 rebuild_tray_menu(app);
@@ -785,15 +786,15 @@ async fn toggle_tun<R: Runtime>(app: &AppHandle<R>, enable: bool) {
                 return;
             }
         }
-        let _ = node_client::invoke(
-            "patchControledMihomoConfig",
-            json!([{ "tun": { "enable": true }, "dns": { "enable": true } }]),
+        let _ = crate::config::mihomo::patch_controled_mihomo_config_impl(
+            app,
+            json!({ "tun": { "enable": true }, "dns": { "enable": true } }),
         )
         .await;
     } else {
-        let _ = node_client::invoke(
-            "patchControledMihomoConfig",
-            json!([{ "tun": { "enable": false } }]),
+        let _ = crate::config::mihomo::patch_controled_mihomo_config_impl(
+            app,
+            json!({ "tun": { "enable": false } }),
         )
         .await;
     }
@@ -827,7 +828,7 @@ async fn switch_profile<R: Runtime>(app: &AppHandle<R>, id: &str) {
     if Some(id) == profile.current.as_deref() {
         return;
     }
-    let _ = node_client::invoke("changeCurrentProfile", json!([id])).await;
+    let _ = crate::config::profile::change_current_profile_impl(app, id.to_string()).await;
     events::notify(app, "profileConfigUpdated");
     rebuild_tray_menu(app);
     refresh_tray_icon(app);

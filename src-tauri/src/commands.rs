@@ -131,7 +131,7 @@ pub fn open_devtools<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     Ok(())
 }
 
-/// 走 ExitRequested/Exit 事件，确保 node-backend 清理（停内核、关系统代理）后再重启。
+/// 走 ExitRequested/Exit 事件，确保内核和系统代理清理后再重启。
 #[tauri::command]
 pub fn relaunch_app<R: Runtime>(app: AppHandle<R>) {
     app.request_restart();
@@ -140,24 +140,6 @@ pub fn relaunch_app<R: Runtime>(app: AppHandle<R>) {
 #[tauri::command]
 pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
     app.exit(0);
-}
-
-#[tauri::command]
-pub async fn get_node_ws_port() -> Result<u16, String> {
-    // HTTP 端口就绪时 WS 端口一定已上报（见 sidecar）
-    get_node_backend_port().await?;
-    crate::sidecar::get_ws_port().ok_or_else(|| "Node backend ws port not available".into())
-}
-
-#[tauri::command]
-pub async fn get_node_backend_port() -> Result<u16, String> {
-    for _ in 0..50 {
-        if let Some(port) = crate::sidecar::get_port() {
-            return Ok(port);
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    }
-    Err("Node backend port not available after 10s".into())
 }
 
 #[cfg(test)]

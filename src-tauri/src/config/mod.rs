@@ -140,14 +140,6 @@ pub(crate) fn emit_plugin_config_updated<R: tauri::Runtime>(app: &tauri::AppHand
     events::notify(app, "pluginConfigUpdated");
 }
 
-/// node_client 调用（scheduleRuntimeConfigUpload、createOverride 下载等副作用仍走 Node）。
-pub(crate) async fn node_invoke(
-    channel: &str,
-    args: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    crate::node_client::invoke(channel, args).await
-}
-
 pub(crate) fn i18n_t(lang: &str, key: &str) -> String {
     i18n::t(lang, key)
 }

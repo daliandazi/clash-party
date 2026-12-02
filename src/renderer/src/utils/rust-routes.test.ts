@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { resolveRustRoute } from './rust-routes'
 
 describe('resolveRustRoute', () => {
-  it('returns null for channels still served by node-backend', () => {
+  it('returns null for channels without a Rust route', () => {
     expect(resolveRustRoute('createProfile', [])).toBeNull()
   })
 
@@ -460,6 +460,167 @@ describe('resolveRustRoute', () => {
     })
     expect(resolveRustRoute('getSmartOverrideContent', [])).toEqual({
       command: 'get_smart_override_content',
+      args: {}
+    })
+  })
+
+  it('maps L3 part B backup and gist channels', () => {
+    expect(resolveRustRoute('webdavBackup', [])).toEqual({
+      command: 'webdav_backup_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('webdavRestore', ['a.zip'])).toEqual({
+      command: 'webdav_restore_cmd',
+      args: { filename: 'a.zip' }
+    })
+    expect(resolveRustRoute('listWebdavBackups', [])).toEqual({
+      command: 'list_webdav_backups_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('webdavDelete', ['a.zip'])).toEqual({
+      command: 'webdav_delete_cmd',
+      args: { filename: 'a.zip' }
+    })
+    expect(resolveRustRoute('reinitWebdavBackupScheduler', [])).toEqual({
+      command: 'reinit_webdav_backup_scheduler_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('exportLocalBackup', [])).toEqual({
+      command: 'export_local_backup_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('importLocalBackup', [])).toEqual({
+      command: 'import_local_backup_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('getGistUrl', [])).toEqual({
+      command: 'get_gist_url_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('generateGistAgeKeyPair', [])).toEqual({
+      command: 'generate_gist_age_key_pair_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('exportGistAgeSecretKey', [])).toEqual({
+      command: 'export_gist_age_secret_key_cmd',
+      args: {}
+    })
+  })
+
+  it('maps L3 part C plugin channels', () => {
+    expect(resolveRustRoute('previewPlugin', ['aGVsbG8='])).toEqual({
+      command: 'preview_plugin',
+      args: { fileBytesB64: 'aGVsbG8=' }
+    })
+    expect(resolveRustRoute('installPlugin', ['aGVsbG8='])).toEqual({
+      command: 'install_plugin',
+      args: { fileBytesB64: 'aGVsbG8=' }
+    })
+    expect(resolveRustRoute('loginPlugin', ['abc'])).toEqual({
+      command: 'login_plugin',
+      args: { id: 'abc' }
+    })
+    expect(resolveRustRoute('removePlugin', ['abc'])).toEqual({
+      command: 'remove_plugin',
+      args: { id: 'abc' }
+    })
+    expect(resolveRustRoute('updatePluginProfile', ['abc', true])).toEqual({
+      command: 'update_plugin_profile',
+      args: { id: 'abc', force: true }
+    })
+    expect(resolveRustRoute('updatePluginProfile', ['abc'])).toEqual({
+      command: 'update_plugin_profile',
+      args: { id: 'abc', force: undefined }
+    })
+    expect(resolveRustRoute('patchPluginItem', ['abc', { useProxy: true }])).toEqual({
+      command: 'resolve_patch_plugin_item',
+      args: { id: 'abc', patch: { useProxy: true } }
+    })
+  })
+
+  it('maps L3 part D remaining handlers', () => {
+    expect(resolveRustRoute('startMonitor', [])).toEqual({
+      command: 'start_monitor_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('checkUpdate', [])).toEqual({
+      command: 'check_update_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('downloadAndInstallUpdate', ['1.2.3'])).toEqual({
+      command: 'download_and_install_update_cmd',
+      args: { version: '1.2.3' }
+    })
+    expect(resolveRustRoute('fetchMihomoTags', [])).toEqual({
+      command: 'fetch_mihomo_tags_cmd',
+      args: { forceRefresh: undefined }
+    })
+    expect(resolveRustRoute('fetchMihomoTags', [true])).toEqual({
+      command: 'fetch_mihomo_tags_cmd',
+      args: { forceRefresh: true }
+    })
+    expect(resolveRustRoute('installSpecificMihomoCore', ['v1.19.0'])).toEqual({
+      command: 'install_specific_mihomo_core_cmd',
+      args: { version: 'v1.19.0' }
+    })
+    expect(resolveRustRoute('clearMihomoVersionCache', [])).toEqual({
+      command: 'clear_mihomo_version_cache_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('resolveThemes', [])).toEqual({
+      command: 'resolve_themes_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('fetchThemes', [])).toEqual({
+      command: 'fetch_themes_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('importThemes', [['/tmp/a.css']])).toEqual({
+      command: 'import_themes_cmd',
+      args: { files: ['/tmp/a.css'] }
+    })
+    expect(resolveRustRoute('applyTheme', ['default.css'])).toEqual({
+      command: 'apply_theme_cmd',
+      args: { theme: 'default.css' }
+    })
+    expect(resolveRustRoute('fetchIPInfo', ['http://x'])).toEqual({
+      command: 'fetch_ip_info_cmd',
+      args: { url: 'http://x' }
+    })
+    expect(resolveRustRoute('measureLatency', ['http://x'])).toEqual({
+      command: 'measure_latency_cmd',
+      args: { url: 'http://x' }
+    })
+    expect(resolveRustRoute('getImageDataURL', ['http://x/i.png'])).toEqual({
+      command: 'get_image_data_url_cmd',
+      args: { url: 'http://x/i.png' }
+    })
+    expect(resolveRustRoute('getIconDataURL', ['/Applications/Foo.app'])).toEqual({
+      command: 'get_icon_data_url_cmd',
+      args: { appPath: '/Applications/Foo.app' }
+    })
+    expect(resolveRustRoute('getAppName', ['/Applications/Foo.app'])).toEqual({
+      command: 'get_app_name_cmd',
+      args: { appPath: '/Applications/Foo.app' }
+    })
+    expect(resolveRustRoute('changeLanguage', ['zh-CN'])).toEqual({
+      command: 'change_language_cmd',
+      args: { lng: 'zh-CN' }
+    })
+    expect(resolveRustRoute('setTitleBarOverlay', [{ height: 47 }])).toEqual({
+      command: 'set_title_bar_overlay_cmd',
+      args: { overlay: { height: 47 } }
+    })
+    expect(resolveRustRoute('resetAppConfig', [])).toEqual({
+      command: 'reset_app_config_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('setNativeTheme', ['dark'])).toEqual({
+      command: 'set_native_theme_cmd',
+      args: { theme: 'dark' }
+    })
+    expect(resolveRustRoute('createHeapSnapshot', [])).toEqual({
+      command: 'create_heap_snapshot_cmd',
       args: {}
     })
   })

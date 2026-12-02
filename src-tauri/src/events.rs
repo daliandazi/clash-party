@@ -15,6 +15,25 @@ pub fn notify_to<R: Runtime, S: AsRef<str>>(app: &AppHandle<R>, label: &str, cha
     let _ = app.emit_to(label, channel.as_ref(), ());
 }
 
+/// 前端 `send(channel)` 的事件型通道（原经 Node WS 广播给自己和悬浮窗）。
+///
+/// 前端在 importLocalBackup 等操作后主动 `ipcSend('appConfigUpdated')` 等，触发托盘重建
+/// 并广播给所有窗口；这里结合两者：刷新托盘 + 广播事件。
+#[tauri::command]
+pub fn emit_config_event<R: Runtime>(app: AppHandle<R>, channel: String) {
+    if matches!(
+        channel.as_str(),
+        "appConfigUpdated"
+            | "controledMihomoConfigUpdated"
+            | "profileConfigUpdated"
+            | "groupsUpdated"
+    ) {
+        crate::tray::rebuild_tray_menu(&app);
+        crate::tray::refresh_tray_icon(&app);
+    }
+    notify(&app, channel);
+}
+
 // ---------------------------------------------------------------------------
 // 全局 AppHandle（供需要 long-lived AppHandle 的后台任务用，如 mihomo 事件流）
 // ---------------------------------------------------------------------------

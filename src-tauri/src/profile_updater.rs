@@ -2,7 +2,7 @@
 //!
 //! 每个 remote/plugin profile 可有一套定时器（interval 分钟或 5 段 cron）。profile 下载
 //! 走 `config::profile::add_profile_item_impl`（Rust）；plugin vault 相关
-//! （`updatePluginProfile` / `auditPluginVault`）仍由 node-backend 承担，经 `node_client` 委托。
+//! （`updatePluginProfile` / `auditPluginVault`）也已迁到 Rust。
 //! 后台更新完成后发 `profileConfigUpdated`（前端用它刷新订阅列表更新时间/流量）。
 
 use std::sync::Arc;
@@ -111,13 +111,18 @@ async fn update_profile_inner(app: &AppHandle, id: &str) -> Result<(), String> {
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
     {
-        crate::node_client::invoke("updatePluginProfile", serde_json::json!([plugin_id])).await?;
+        // L3 part C：插件订阅刷新改由 Rust 直接实现。
+        if let Err(e) =
+            crate::plugin::index::update_plugin_profile_impl(app, plugin_id, false).await
+        {
+            log::warn!("[ProfileUpdater] Failed to update plugin {plugin_id}: {e}");
+        }
     }
     Ok(())
 }
 
 /// `auditPluginProfileVault`：仅 plugin 且带 pluginId 时审计 vault。
-async fn audit_plugin_profile_vault(item: &Value) {
+async fn audit_plugin_profile_vault<R: Runtime>(app: &AppHandle<R>, item: &Value) {
     if item.get("type").and_then(|v| v.as_str()) != Some("plugin") {
         return;
     }
@@ -128,9 +133,7 @@ async fn audit_plugin_profile_vault(item: &Value) {
     else {
         return;
     };
-    if let Err(e) =
-        crate::node_client::invoke("auditPluginVault", serde_json::json!([plugin_id])).await
-    {
+    if let Err(e) = crate::plugin::index::audit_plugin_vault_impl(app, plugin_id).await {
         log::warn!("[ProfileUpdater] Failed to audit plugin vault {plugin_id}: {e}");
     }
 }
@@ -345,7 +348,7 @@ pub async fn init_profile_updater<R: Runtime>(app: &AppHandle<R>) {
         .iter()
         .filter(|i| i.get("id").and_then(|v| v.as_str()) != current.as_deref())
     {
-        audit_plugin_profile_vault(item).await;
+        audit_plugin_profile_vault(app, item).await;
 
         let item_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
         let auto_update = item.get("autoUpdate").and_then(|v| v.as_bool()) == Some(true);
@@ -369,7 +372,7 @@ pub async fn init_profile_updater<R: Runtime>(app: &AppHandle<R>) {
     }
 
     if let Some(current_item) = current_item.as_ref() {
-        audit_plugin_profile_vault(current_item).await;
+        audit_plugin_profile_vault(app, current_item).await;
     }
 
     if let Some(current_item) = current_item.as_ref() {

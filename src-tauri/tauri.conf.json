@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm run dev:fe",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "pnpm run build:fe && pnpm run build:sidecar",
+    "beforeBuildCommand": "pnpm run build:fe",
     "frontendDist": "../dist/renderer"
   },
   "app": {
@@ -56,7 +56,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": ["sidecar/mihomo", "sidecar/mihomo-smart", "sidecar/node-backend"],
+    "externalBin": ["sidecar/mihomo", "sidecar/mihomo-smart"],
     "resources": ["resources/*"],
     "macOS": {
       "minimumSystemVersion": "12.0",

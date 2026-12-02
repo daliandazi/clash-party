@@ -10,7 +10,7 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tauri_plugin_notification::NotificationExt;
 
 use crate::app_config::{self, AppConfig};
-use crate::{events, i18n, node_client, paths, tray};
+use crate::{events, i18n, paths, tray};
 
 // ---------------------------------------------------------------------------
 // 纯函数：Electron accelerator → global-hotkey accelerator
@@ -148,15 +148,14 @@ async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
             let config = configured_shortcuts(app);
             let enable = !config.sys_proxy.enable;
             // 与 shortcut.ts 一致：先改系统代理，再改配置；成功才弹通知和发事件；最后刷新托盘。
-            // 阶段 4a：系统代理切到 Rust 实现，配置写入仍走 node。
             let data_dir = paths::data_dir(app).unwrap_or_default();
             let sysproxy_ok = crate::sysproxy::trigger_sys_proxy(data_dir, enable, false, None)
                 .await
                 .is_ok();
             let ok = sysproxy_ok
-                && node_client::invoke(
-                    "patchAppConfig",
-                    json!([{ "sysProxy": { "enable": enable } }]),
+                && crate::config::app::patch_app_config_impl(
+                    app,
+                    json!({ "sysProxy": { "enable": enable } }),
                 )
                 .await
                 .is_ok();
@@ -183,11 +182,11 @@ async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
             };
             let enable = !mihomo.tun_enabled();
             let patch = if enable {
-                json!([{ "tun": { "enable": true }, "dns": { "enable": true } }])
+                json!({ "tun": { "enable": true }, "dns": { "enable": true } })
             } else {
-                json!([{ "tun": { "enable": false } }])
+                json!({ "tun": { "enable": false } })
             };
-            let ok = node_client::invoke("patchControledMihomoConfig", patch)
+            let ok = crate::config::mihomo::patch_controled_mihomo_config_impl(app, patch)
                 .await
                 .is_ok();
             if ok {
@@ -211,8 +210,11 @@ async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
                 "directModeShortcut" => "direct",
                 _ => "rule",
             };
-            let _ =
-                node_client::invoke("patchControledMihomoConfig", json!([{ "mode": mode }])).await;
+            let _ = crate::config::mihomo::patch_controled_mihomo_config_impl(
+                app,
+                json!({ "mode": mode }),
+            )
+            .await;
             notify(
                 app,
                 match mode {

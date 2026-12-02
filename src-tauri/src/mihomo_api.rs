@@ -6,7 +6,7 @@
 //!
 //! 内核仍在 L2 迁，进程由 node 的 manager 管理，因此 IPC 路径里的 pid 必须用 node
 //! 子进程的 pid（见 `get_mihomo_ipc_path`）；内核启停/存在性判断（hasCoreProcess、
-//! restartCore）仍走 node_client；profile 生成（generateProfile / getRuntimeConfig）
+//! restartCore 等均已迁到 Rust；profile 生成（generateProfile / getRuntimeConfig）
 //! 已迁到 Rust 的 factory。
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -105,10 +105,9 @@ pub fn calculate_tray_icon_status(sys_proxy_enabled: bool, tun_enabled: bool) ->
 
 /// 内核 IPC 路径，与 `manager.ts` 的 `getMihomoIpcPath` 一致。
 ///
-/// 内核由 node 的 manager 以 `process.pid`（即 node 子进程 pid）拼进路径名，因此这里
-/// 用 `sidecar::get_node_pid()`。node 尚未启动时回退到当前 Rust 进程 pid（best-effort）。
+/// 内核由 Rust 进程管理，用 Rust 进程 pid（与 `core_process::get_mihomo_ipc_path` 一致）。
 pub fn get_mihomo_ipc_path() -> String {
-    let pid = crate::sidecar::get_node_pid().unwrap_or_else(std::process::id);
+    let pid = std::process::id();
     if cfg!(target_os = "windows") {
         // best-effort：未实现 Windows 的管理员检测（L2 权限层），默认 user 管道。
         let session_id = std::env::var("SESSIONNAME")
@@ -863,8 +862,8 @@ pub async fn mihomo_hot_reload_config<R: Runtime>(app: &AppHandle<R>) -> Result<
         }
     }
 
-    // Gist 同步调度（副作用走 Node）
-    let _ = crate::node_client::invoke("scheduleRuntimeConfigUpload", json!([])).await;
+    // Gist 同步调度（已迁到 Rust）
+    crate::gist::schedule_runtime_config_upload();
     Ok(())
 }
 

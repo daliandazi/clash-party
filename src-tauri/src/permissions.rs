@@ -11,8 +11,6 @@ use tokio::process::Command;
 
 #[cfg(target_os = "windows")]
 use serde_json::Value;
-#[cfg(target_os = "windows")]
-use std::sync::{Mutex, OnceLock};
 
 use crate::paths;
 
@@ -21,48 +19,6 @@ const ALLOWED_CORES: [&str; 3] = ["mihomo", "mihomo-alpha", "mihomo-smart"];
 
 pub fn is_valid_core_name(core: &str) -> bool {
     ALLOWED_CORES.contains(&core)
-}
-
-/// 会话管理员状态缓存（Windows）。
-#[cfg(target_os = "windows")]
-static SESSION_ADMIN_STATUS: OnceLock<Mutex<Option<bool>>> = OnceLock::new();
-
-#[cfg(target_os = "windows")]
-fn session_admin_status_lock() -> &'static Mutex<Option<bool>> {
-    SESSION_ADMIN_STATUS.get_or_init(|| Mutex::new(None))
-}
-
-pub async fn init_admin_status() {
-    #[cfg(target_os = "windows")]
-    {
-        let guard = session_admin_status_lock();
-        let mut g = match guard.lock() {
-            Ok(g) => g,
-            Err(_) => return,
-        };
-        if g.is_none() {
-            *g = Some(
-                crate::admin::check_admin_privileges()
-                    .await
-                    .unwrap_or(false),
-            );
-        }
-    }
-}
-
-pub fn get_session_admin_status() -> bool {
-    #[cfg(not(target_os = "windows"))]
-    {
-        true
-    }
-    #[cfg(target_os = "windows")]
-    {
-        session_admin_status_lock()
-            .lock()
-            .ok()
-            .and_then(|g| *g)
-            .unwrap_or(false)
-    }
 }
 
 /// 从 `config.yaml` 取内核名，默认 `mihomo`。

@@ -468,13 +468,6 @@ pub async fn manage_smart_override_impl<R: Runtime>(app: &AppHandle<R>) -> Resul
     }
 }
 
-/// `isSmartOverrideExists`：检查覆写是否存在。
-pub async fn is_smart_override_exists_impl<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
-    let item = crate::config::overrides::get_override_item_impl(app, SMART_OVERRIDE_ID.to_string())
-        .await?;
-    Ok(item.is_some())
-}
-
 /// `generateSmartOverrideTemplate` 纯函数（供测试与外部引用）。
 #[allow(dead_code)]
 pub fn generate_smart_override_template(

@@ -1,5 +1,5 @@
 //! `override.yaml`：override item CRUD，语义对照 `src/main/config/override.ts`。
-//! 需要下载 remote override 时通过 node_client 调 Node 的 `createOverride` 等。
+//! 需要下载 remote override 时直接调 Rust 的 `createOverride` 等。
 
 use serde_json::Value;
 use tauri::{AppHandle, Runtime};

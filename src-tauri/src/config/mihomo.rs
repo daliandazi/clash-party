@@ -2,14 +2,13 @@
 //! 语义对照 `src/main/config/controledMihomo.ts`。
 //!
 //! 副作用（patchMihomoConfig / startMihomoLogs 已迁到 Rust 的 mihomo_api；
-//! generateProfile 已迁到 factory；scheduleRuntimeConfigUpload 仍走 node_client）。
+//! generateProfile 已迁到 factory；scheduleRuntimeConfigUpload 由 gist 模块承担）。
 
 use serde_json::Value;
 use tauri::{AppHandle, Runtime};
 
 use super::{
-    deep_merge_defaults, emit_controled_mihomo_config_updated, mihomo_store, node_invoke,
-    store_and_write,
+    deep_merge_defaults, emit_controled_mihomo_config_updated, mihomo_store, store_and_write,
 };
 use crate::paths::{data_dir, data_dir_join};
 use crate::template;
@@ -234,8 +233,8 @@ pub async fn patch_controled_mihomo_config_impl<R: Runtime>(
         crate::mihomo_api::start_stream(crate::mihomo_api::StreamKind::Logs).await;
     }
 
-    // Gist 同步调度（副作用走 Node）
-    let _ = node_invoke("scheduleRuntimeConfigUpload", serde_json::json!([])).await;
+    // Gist 同步调度（副作用已迁到 Rust 的 gist 模块）
+    crate::gist::schedule_runtime_config_upload();
 
     emit_controled_mihomo_config_updated(app);
     Ok(())
