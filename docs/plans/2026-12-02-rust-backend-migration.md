@@ -292,3 +292,31 @@ Dock 图标（macOS）：启动时如果 `useDockIcon == false`，调用 `app.se
 ### 已知问题（单独修，不在本阶段）
 
 - 打包后的 app 资源里没有 `party.mihomo.helper.plist`，helper 自动修复会失败。只有 helper 已安装的机器不受影响。
+
+---
+
+## 提速：改为分层整体迁移（取代 4b–7 的逐模块方案）
+
+逐模块迁移需要在 Node 和 Rust 之间来回搭桥，迁完再拆掉，很浪费。剩下的 105 个 handler 改为按依赖分层，整层迁到 Rust。每层完成后，Node 里对应的 handler 直接删除；Node 内部还要调用这层功能的地方，统一用 shim 改为走 rust-bridge。最后一层完成时删除整个 node-backend。
+
+每层完成后的验证：`cargo clippy`（零警告）、`cargo test`、vitest、format/lint/typecheck、`build:node`、`cargo build`。不做手工 GUI 测试。
+
+### L1：配置层（config + 运行配置生成 + mihomo API）
+
+- **Rust 模块**：`config/{app,mihomo,profile,override,plugin}.rs`、`factory.rs`、`mihomo_api.rs`、`merge.rs`、`yaml.rs`、`template.rs`
+- **配置文件**：`config.yaml`、`mihomo.yaml`、`profile.yaml`、`override.yaml`、`plugin.yaml`。Rust 持有内存缓存，所有写入都要串行化（每个文件一把 `tokio::sync::Mutex`），用原子写入。默认值照搬 `template.ts`，补默认值的方式与 `deepMerge` 一致，`merge.ts` 的 `+key`、`key+`、`key!`、`<key>` 语义也要一致。
+- **YAML**：用 `serde_yaml_ng` 读写成 `serde_json::Value`，好保持任意字段原样往返。`yaml.ts` 的 `short-id` 预处理也要照搬。
+- **运行配置生成（factory）**：顺序与 `factory.ts` 一致：读取 profile → 依次应用 override（yaml 用 deepMerge，js 用 rquickjs 执行 `main(config)`，日志写到 `override/{id}.log`）→ 注入 controled 配置 → 写入工作目录的 `config.yaml`。JS 运行时用 `rquickjs`（开启 `futures` 之外的默认 features），`console.log/info/error/debug` 映射为日志写入。
+- **订阅下载（createProfile）**：用 reqwest，按需通过本地 mixed-port 代理；支持 UA、Authorization、超时，直连失败时回退到代理；解析 `subscription-userinfo` 响应头；age 解密用 `age` crate。
+- **mihomo API**：通过 Unix socket（Windows 上是命名管道）发 HTTP，复用 4a 的最小 HTTP 客户端。实现 `/configs`、`/proxies`、`/group/*/delay`、`/providers/*`、`/rules`、`/connections`、`/upgrade/*`、`/version`、smart 相关接口；测速并发上限为 8。
+- **事件流**：内核的 traffic、memory、logs、connections WebSocket 由 Rust 连接，用 `tokio-tungstenite` 加自定义 Unix socket 连接器，再通过 Tauri `emit` 推给前端，事件名保持 `mihomoTraffic` 等不变。前端 bridge 已经监听 Tauri 事件，所以 Node WS 那一路可以去掉。
+- 配置变更后，按与 TS 相同的时机发出 `appConfigUpdated`、`controledMihomoConfigUpdated`、`profileConfigUpdated`、`groupsUpdated`、`rulesUpdated`。
+- Node 侧 shim：`src/main/config`、`core/factory`、`core/mihomoApi` 改为走 rust-bridge，因为 Node 的 manager 在 L2 之前仍然依赖它们。
+
+### L2：内核与系统（manager + process + 权限 + DNS + 开机启动 + SSID）
+
+- 内核启停、就绪等待（输出日志匹配或 post-up hook）、pid 文件、自动重启、端口回退（对应 portFallback）、轻量模式，以及 4b 的全部内容。
+
+### L3：外围（订阅定时更新、自动切换、运行健康、备份、Gist、插件、更新检查、主题下载、GitHub 内核安装、图标）
+
+- 完成后删除 `src/node-backend`、shim、`build:node`、bun 和 sidecar 配置。
