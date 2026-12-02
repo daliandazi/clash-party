@@ -14,26 +14,26 @@
 - 前端 channel 名称和参数顺序保持不变。参数映射集中在 `src/renderer/src/utils/rust-routes.ts`。
 - 每一批完成后都要通过：`cargo clippy`、`cargo test`、`pnpm run format:check && pnpm run lint:check && pnpm run typecheck`、`pnpm exec vitest run`、`pnpm run build:fe`。
 
-## 关键风险：配置缓存一致性
+## 迁移顺序：先外围，配置和内核最后
 
-Node 在内存里缓存了 `config.yaml`、`mihomo.yaml`、`profile.yaml`、`override.yaml`，`src/main` 下有 34 个文件读取这些缓存。如果 Rust 直接写 YAML 文件，Node 的缓存就会过期。
+Node 在内存里缓存了 `config.yaml`、`mihomo.yaml`、`profile.yaml`、`override.yaml`，`src/main` 下有 34 个文件在进程内直接调用 `getAppConfig`、`patchControledMihomoConfig`、`restartCore`。
 
-`patchControledMihomoConfig` 和 `changeCurrentProfile` 写完配置后还要生成运行配置、热更新内核，这些副作用都在 Node 里。
+所以配置写入和内核管理放到最后一起迁。在此之前，Rust 需要改配置或调用内核时，通过 `node_client` 调 Node 现有的 `POST /api/invoke/:channel`。Node 的广播事件由 Rust 订阅 `/ws/events` 获得。只读的 YAML 字段可以由 Rust 直接读文件，因为 Node 改配置时总是同步写盘。
 
-所以配置写入的所有权必须和内核管理（core manager、factory）一起迁移（阶段 3）。阶段 2 只迁移只读接口，以及没有副作用的文件读写。
+前端事件同时监听 Node WS 和 Tauri 事件。Rust 用 `emit` 发出与 Node 同名的事件（`appConfigUpdated` 等）。最后一阶段删掉 Node WS 即可。
 
 ## 阶段划分
 
-| 阶段 | 内容                                                                                                                 | 迁出的 Node 模块                                                                                                                                                      |
-| ---- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0 ✅ | 删除 Sub-Store                                                                                                       | `resolve/server.ts`（部分）、`core/subStoreApi.ts`                                                                                                                    |
-| 1    | 路由层，以及窗口和系统类命令                                                                                         | `window-shim` 的 noop、`sys/misc.ts`（部分）                                                                                                                          |
-| 2    | 路径模块，只读配置，无副作用的文件读写（规则、覆写、主题、运行配置字符串）                                           | `utils/dirs.ts`、`resolve/theme.ts`（部分）                                                                                                                           |
-| 3    | 配置写入、profile 生成（factory，JS 覆写用 rquickjs）、内核进程管理、mihomoApi、流量/日志/连接事件流（Tauri `emit`） | `config/*`、`core/factory.ts`、`core/manager.ts`、`core/process.ts`、`core/mihomoApi.ts`、`resolve/trafficMonitor.ts`                                                 |
-| 4    | 系统代理、PAC、TUN 权限、DNS、SSID、开机启动                                                                         | `sys/*`、`core/permissions.ts`、`core/dns.ts`、`resolve/server.ts`                                                                                                    |
-| 5    | 托盘菜单、悬浮窗、快捷键、主题注入、深链接                                                                           | `resolve/tray.ts`、`resolve/floatingWindow.ts`、`resolve/shortcut.ts`、`deeplink.ts`                                                                                  |
-| 6    | 定时任务：订阅更新、自动切换、运行健康、备份（WebDAV/本地/Gist）、插件、更新检查                                     | `core/profileUpdater.ts`、`core/autoProxySwitch.ts`、`core/runtimeHealth.ts`、`resolve/backup.ts`、`resolve/gistApi.ts`、`resolve/plugin/*`、`resolve/autoUpdater.ts` |
-| 7    | 删除 `src/node-backend`、shim、`build:node`/bun，以及 sidecar 配置                                                   | —                                                                                                                                                                     |
+| 阶段 | 内容                                                                                       | 状态 |
+| ---- | ------------------------------------------------------------------------------------------ | ---- |
+| 0    | 删除 Sub-Store                                                                             | ✅   |
+| 1    | 路由层，以及窗口和系统类命令                                                               | ✅   |
+| 2    | 无副作用的文件读写                                                                         | ✅   |
+| 3    | Node 通信基础设施、托盘、悬浮窗、全局快捷键、复制环境变量、Dock 图标                       |      |
+| 4    | 系统代理、PAC、SSID、开机启动、DNS、TUN 权限                                               |      |
+| 5    | 定时任务：订阅更新、自动切换、运行健康、备份（WebDAV/本地/Gist）、插件、更新检查、主题下载 |      |
+| 6    | 配置读写、profile 生成（factory，JS 覆写用 rquickjs）、内核进程管理、mihomoApi 与事件流    |      |
+| 7    | 删除 `src/node-backend`、shim、`build:node`/bun，以及 sidecar 配置                         |      |
 
 每个阶段开始前，先把对应 TS 模块的测试改写成 Rust 测试作为行为基准。
 
@@ -139,3 +139,105 @@ Node 在内存里缓存了 `config.yaml`、`mihomo.yaml`、`profile.yaml`、`ove
 - 新依赖：`base64`、`if-addrs`；`tempfile` 从 dev-dependencies 移到 dependencies。
 - `rust-routes.ts` 和 `rust-routes.test.ts` 增加上表的映射。
 - `src/node-backend/handlers.ts` 删除上表中的 channel 和由此产生的无用 import。不改 `src/main/`。
+
+---
+
+## 阶段 3：托盘、悬浮窗、快捷键
+
+Electron 版的行为参考 `src/main/resolve/tray.ts`、`floatingWindow.ts`、`shortcut.ts`。在 Node sidecar 里这些都是 noop shim，所以目前 Tauri 版托盘菜单只有两项，快捷键和悬浮窗都不生效。
+
+### 3a：基础设施和托盘
+
+**`src-tauri/src/node_client.rs`**（Rust → Node）
+
+- `invoke(channel: &str, args: serde_json::Value /* 数组 */) -> Result<serde_json::Value, String>`：调用 `POST http://127.0.0.1:{port}/api/invoke/{channel}`，body 为 `{"args": [...]}`。响应 `{"result": x}` 返回 x，`{"invokeError": e}` 返回 Err(e)。端口取 `sidecar::get_port()`，没拿到时等待，最多 10 秒，写法参考 `commands::get_node_backend_port`。
+- HTTP 客户端用 `reqwest`，已经是依赖树里的 0.13（关闭默认 features，打开 `json`）。加 15 秒超时。
+- `subscribe_events(app)`：连接 `ws://127.0.0.1:{port}/ws/events`（`tokio-tungstenite`），断线 2 秒后重连。收到消息 `{channel, args}` 后，凡是影响托盘的 channel（`appConfigUpdated`、`controledMihomoConfigUpdated`、`profileConfigUpdated`、`groupsUpdated`）都要防抖 300ms 再重建托盘菜单并刷新图标。注意：Node 发出的事件仍由前端自己通过 WS 接收，Rust 不转发。
+
+**`src-tauri/src/events.rs`**（Rust → 前端）
+
+- `notify(app, channel)`：调用 `app.emit(channel, ())`。前端 `bridge.on/removeListener` 在 Tauri 模式下除了 Node WS，还要用 `window.__TAURI__.event.listen(channel, ...)` 监听同名事件。handler 的调用方式与 WS 一致：`handler({}, ...args)`，其中 args 为 payload；payload 为 null 时 args 为空数组。`runtime.d.ts` 补上 `event.listen` 的类型（返回 `Promise<() => void>`），unlisten 函数按 handler 保存，`removeListener` 时调用。
+- 同时检查 `tauri.conf.json` 里的 `withGlobalTauri` 是否已开启（应该已开启），以及 capability 是否需要 `core:event:default`（`core:default` 已包含）。
+
+**`src-tauri/src/i18n.rs`**
+
+- 在编译期 `include_str!` 5 个 `src/renderer/src/locales/*.json`，解析为扁平 `HashMap<String,String>`。
+- `t(lang, key)`：先查 lang，再查 `en-US`，都没有就返回 key。语言取 `config.yaml` 的 `language`，默认 `zh-CN`。
+
+**`src-tauri/src/app_config.rs`**（只读）
+
+- 用 `#[derive(Deserialize, Default)] #[serde(rename_all="camelCase")]` 结构体读取 `config.yaml` 中托盘、快捷键、悬浮窗用到的字段：`language`、`sysProxy.enable`、`sysProxy.host`、`envType`、`autoCloseConnection`、`proxyInTray`、`showCurrentProxyInTray`、`trayProxyGroupStyle`、`swapTrayClick`、`disableTrayIconColor`、`disableTray`、`useDockIcon`、`showFloatingWindow`、`customTrayIcon`、`customTrayIcons{off,sysProxy,tun}`，以及所有 `*Shortcut` 字段。字段名以 `src/shared/types.d.ts` 的 IAppConfig 为准。
+- 同理读取 `mihomo.yaml` 的 `mode`、`tun.enable`、`mixed-port`（默认 7890），以及 `profile.yaml` 的 `current` 和 `items[{id,name}]`。
+- 读失败或解析失败时一律使用默认值。所有字段都是 Option，默认值和 `src/main/utils/template.ts` 一致。
+
+**`src-tauri/src/tray.rs`**（重写）
+
+- 菜单结构与 `buildContextMenu` 一致，依次为：
+  - 显示窗口、显示/关闭悬浮窗
+  - 分隔线，规则/全局/直连（`CheckMenuItem` 模拟单选）
+  - 分隔线，系统代理、虚拟网卡（勾选项）
+  - 代理组（`proxyInTray` 时显示，Linux 除外；数据来自 `node_client::invoke("mihomoGroups", [])`；`trayProxyGroupStyle == "submenu"` 时整体收进"代理分组"子菜单；每组的子菜单含"延迟测试"、分隔线、各节点勾选项，标签为 `名称   (123ms)` / `(Timeout)`）
+  - 订阅配置子菜单
+  - 打开目录子菜单（应用目录 / 工作目录 `work` / 内核目录 / 日志目录 `logs`；内核目录在打包时为 exe 同级目录，dev 模式为 `extra/sidecar`，实现成 `paths::core_dir`）
+  - 复制环境变量（`envType` 多于一项时为子菜单）
+  - 分隔线，轻量模式、重启应用、退出应用
+  - 快捷键作为 accelerator 显示在菜单项上（Tauri 菜单的 accelerator 字符串格式与 Electron 相同）。
+- 菜单动作：
+  - 切换模式：先 `node_client::invoke("patchControledMihomoConfig", [{"mode": m}])`，再 `invoke("patchMihomoConfig", [{"mode": m}])`，然后 `events::notify` 发 `controledMihomoConfigUpdated` 和 `groupsUpdated`，最后重建菜单、刷新图标。
+  - 系统代理：`invoke("triggerSysProxy", [enable])`，再 `invoke("patchAppConfig", [{"sysProxy":{"enable":enable}}])`，发 `appConfigUpdated`。失败时忽略，菜单和图标仍然要刷新。
+  - TUN：开启时先 `invoke("checkMihomoCorePermissions", [])`。返回 false 时，Windows 调 `invoke("restartAsAdmin")`，其他平台调 `invoke("requestTunPermissions")`，失败则放弃；然后 `invoke("patchControledMihomoConfig", [{"tun":{"enable":true},"dns":{"enable":true}}])`。关闭时只调 `invoke("patchControledMihomoConfig", [{"tun":{"enable":false}}])`。完成后发 `controledMihomoConfigUpdated`。
+  - 切换节点：`invoke("mihomoChangeProxy", [group, proxy])`；`autoCloseConnection` 开启时再调 `invoke("mihomoCloseAllConnections", [])`。
+  - 延迟测试：`invoke("mihomoGroupDelay", [group, testUrl])`，然后发 `groupsUpdated`。
+  - 切换订阅：`invoke("changeCurrentProfile", [id])`，然后发 `profileConfigUpdated`。
+  - 复制环境变量：调用 `copy_env(type)`（见下文）。
+  - 轻量模式：`invoke("quitWithoutCore", [])`。Node 会启动一个独立的内核并自行退出，Rust 收到 Node 退出后也退出。实现方法：在 `sidecar` 里记录"轻量模式中"的标志，子进程退出时如果标志为真，就调用 `app.exit(0)`。
+  - 重启：`app.request_restart()`。退出：`app.exit(0)`。
+- 托盘点击：macOS 和 Windows 上，左键默认 `trigger_main_window`，右键弹出菜单；`swapTrayClick` 时反过来。用 `set_show_menu_on_left_click(swap)`，配合 `TrayIconEvent::Click{button,..}` 实现。每次弹出菜单前都要重建菜单（数据要实时）。Linux 只能左键弹菜单。
+- 图标：
+  - 状态色：系统代理和 TUN 都开为 red，只开系统代理为 blue，只开 TUN 为 green，都关为 white。`disableTrayIconColor` 时固定 white。
+  - macOS 用 `resources/iconTemplate.png`（模板图）；其他平台用 `resources/icon{,_blue,_green,_red}.png`。图片通过 `include_bytes!` 嵌入，并用 `tauri::image::Image::from_bytes` 加载（`image-png` feature 已启用）。
+  - 自定义图标：`customTrayIcons` 和 `customTrayIcon` 的回退规则与 `getCustomTrayIconForStatus` 一致，支持 `data:image/...;base64,` 和文件路径两种来源，加载失败就用默认图标。
+  - tooltip 与 `updateTrayToolTip` 一致。
+- 流量图标：前端在 macOS 上通过 `ipcSend('trayIconUpdate', pngDataUrl, enabled)` 推送图标。迁移后在 `bridge.send` 的 Tauri 分支里，把 `trayIconUpdate` 路由到 Rust 命令 `tray_traffic_icon(png: String, enabled: bool)`，其余 send 仍走 Node。`enabled` 时设为模板图并记下状态，此后状态刷新时不再覆盖图标；关闭时恢复普通状态图标。
+- 前端 `ipcSend('updateTrayMenu')` 同样路由到 Rust `update_tray_menu`。
+- `disableTray` 为 true 时启动时不显示托盘。
+
+**迁到 Rust 的 channel（加入 rust-routes）**
+
+| channel                   | 参数                          | Rust 命令                                 |
+| ------------------------- | ----------------------------- | ----------------------------------------- |
+| `showTrayIcon`            | —                             | `show_tray_icon`                          |
+| `closeTrayIcon`           | —                             | `close_tray_icon`（`set_visible(false)`） |
+| `updateTrayIcon`          | —                             | `update_tray_icon`                        |
+| `updateTrayIconImmediate` | `sysProxyEnabled, tunEnabled` | `update_tray_icon_immediate`              |
+| `copyEnv`                 | `type`                        | `copy_env`                                |
+
+`copy_env` 的文本格式与 `tray.ts` 的 `copyEnv` 完全一致（bash/cmd/powershell/fish/nushell），proxyUrl 为 `http://{sysProxy.host 或 127.0.0.1}:{mixed-port}`。剪贴板用 `tauri-plugin-clipboard-manager`。
+
+Dock 图标（macOS）：启动时如果 `useDockIcon == false`，调用 `app.set_dock_visibility(false)`。主窗口隐藏时隐藏 Dock、显示时恢复的逻辑，放在 `commands::show_main` 和关闭事件里，只在 `useDockIcon == false` 时生效。
+
+### 3b：全局快捷键和悬浮窗
+
+**快捷键**（`src-tauri/src/shortcut.rs`）
+
+- `register_shortcut(old, new, action) -> Result<bool, String>`：先注销 old（非空时），new 为空直接返回 true。按 action 注册，行为与 `shortcut.ts` 一致。动作通过 3a 的 node_client 实现；需要提示的动作用 `tauri-plugin-notification` 弹通知，标题取 `i18n::t`。
+- 启动时注册 `config.yaml` 中所有非空的 `*Shortcut`（对应 `initShortcut`）。
+- 快捷键格式：前端生成的是 Electron accelerator 字符串（`Ctrl`、`Shift`、`Command`、`Super`、`Alt`，以及 `numadd` 等小键盘写法）。需要实现 `to_tauri_accelerator`，把 Electron 写法转成 global-hotkey 能解析的格式，并写单元测试覆盖：`Command+Shift+A`、`Ctrl+Alt+F1`、`Super+numadd`、`Alt+Space`、`Shift+Up`。
+- 注册失败返回 Ok(false)。
+
+**悬浮窗**
+
+- `floating` 窗口在 `tauri.conf.json` 里已有定义，页面是 `floating.html`。
+- `show_floating_window`、`close_floating_window`、`trigger_floating_window` 的行为与 `floatingWindow.ts` 一致：显示/隐藏窗口，并通过 node_client 调 `patchAppConfig({showFloatingWindow: bool})`。关闭悬浮窗时，如果托盘被禁用，就强制恢复托盘，同时写 `disableTray: false`。
+- `show_context_menu`：在悬浮窗上弹出托盘同款菜单（`window.popup_menu`）。
+- 启动时 `showFloatingWindow == true` 就显示悬浮窗。
+- 窗口位置的记忆暂不实现。
+- 前端 `ipcSend('updateFloatingWindow')` 路由到 Rust，Rust 向悬浮窗发出 `controledMihomoConfigUpdated` 和 `appConfigUpdated`（`emit_to("floating", ...)`）。
+
+**迁到 Rust 的 channel**：`registerShortcut`、`showFloatingWindow`、`closeFloatingWindow`、`showContextMenu`。Phase 1 已有的 `show_floating_window`、`hide_floating_window` 命令合并进新实现。
+
+### 3a/3b 共同要求
+
+- 从 `src/node-backend/handlers.ts` 删掉已迁走的 channel 及无用的 import。`tray-shim`、`floating-window-shim` 仍要保留，因为 `src/main` 内部还在引用它们。
+- 纯逻辑必须有单元测试：菜单标签格式化、图标状态选择、自定义图标回退、env 文本、i18n 回退、accelerator 转换、配置读取默认值。
+- 验证：`cargo fmt`、`cargo clippy --all-targets`（零警告）、`cargo test`、`pnpm exec vitest run`、`pnpm run format:check && pnpm run lint:check && pnpm run typecheck`、`pnpm run build:node`、`cargo build`。
