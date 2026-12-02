@@ -1,5 +1,9 @@
 export { getAppConfig, patchAppConfig } from './app'
-export { getControledMihomoConfig, patchControledMihomoConfig } from './controledMihomo'
+export {
+  getControledMihomoConfig,
+  patchControledMihomoConfig,
+  setControledMihomoPorts
+} from './controledMihomo'
 export {
   getProfile,
   getCurrentProfileItem,

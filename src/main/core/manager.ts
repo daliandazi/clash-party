@@ -14,6 +14,7 @@ import {
   getControledMihomoConfig,
   getProfileItem,
   patchControledMihomoConfig,
+  setControledMihomoPorts,
   manageSmartOverride
 } from '../config'
 import {
@@ -61,6 +62,7 @@ import {
   verifyProcessOwner
 } from './process'
 import { setPublicDNS, recoverDNS } from './dns'
+import { CORE_PORT_FIELDS, planPortReassignment, type CorePorts } from './portFallback'
 import { triggerSysProxy } from '../sys/sysproxy'
 
 // 重新导出权限相关函数
@@ -463,6 +465,11 @@ async function prepareCore(
   // 管理 Smart 内核覆写配置
   await manageSmartOverride()
 
+  // 端口被占用时内核仍能启动，但对应入站不会监听（运行时端口变成 0），系统代理会
+  // 指向死端口。启动前检查，被占用就换到附近的空闲端口并写回配置，让后续生成的
+  // profile 和系统代理都使用新端口。
+  await reassignOccupiedPorts(mihomoConfig)
+
   // generateProfile 会把当前 profile/override 合成 work/config.yaml。
   // checkProfile() 紧随其后做 mihomo -t 语义校验；这一步可能因为代理组引用
   // 不存在节点而失败。失败时必须只返回错误，不应该影响仍在运行的旧 core。
@@ -513,6 +520,26 @@ async function prepareCore(
   }
 
   return config
+}
+
+async function reassignOccupiedPorts(mihomoConfig: Partial<IMihomoConfig>): Promise<void> {
+  // 本应用自己的旧内核（运行中的 child，或轻量模式/异常退出留下的 core.pid）稍后会被
+  // 停掉，它占着的端口不算冲突，否则每次重启都会把端口挪走。
+  if (hasCoreProcess() || existsSync(path.join(dataDir(), 'core.pid'))) return
+
+  const ports: CorePorts = {}
+  for (const field of CORE_PORT_FIELDS) {
+    const value = mihomoConfig[field]
+    if (typeof value === 'number') ports[field] = value
+  }
+  const changes = await planPortReassignment(ports)
+  if (changes.length === 0) return
+
+  for (const { field, from, to } of changes) {
+    managerLogger.warn(`${field} ${from} is in use by another program, switching to ${to}`)
+  }
+  await setControledMihomoPorts(Object.fromEntries(changes.map((c) => [c.field, c.to])))
+  mainWindow?.webContents.send('controledMihomoConfigUpdated')
 }
 
 // 启动核心进程

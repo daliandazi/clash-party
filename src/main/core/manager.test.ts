@@ -1,4 +1,5 @@
 import { EventEmitter } from 'events'
+import net from 'net'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   patchMihomoConfig: vi.fn(),
   uploadRuntimeConfigIfChanged: vi.fn(),
   patchControledMihomoConfig: vi.fn(),
+  setControledMihomoPorts: vi.fn(),
   setPublicDNS: vi.fn(),
   recoverDNS: vi.fn(),
   checkAdminRestartForTun: vi.fn(),
@@ -96,6 +98,7 @@ vi.mock('../config', () => ({
   getControledMihomoConfig: mocks.getControledMihomoConfig,
   getProfileItem: mocks.getProfileItem,
   patchControledMihomoConfig: mocks.patchControledMihomoConfig,
+  setControledMihomoPorts: mocks.setControledMihomoPorts,
   manageSmartOverride: mocks.manageSmartOverride
 }))
 
@@ -278,6 +281,35 @@ describe('core manager restart safety', () => {
 
     await expect(restartCore()).rejects.toThrow('missing-proxy')
     expect(oldCore.kill).not.toHaveBeenCalled()
+  })
+
+  it('moves an occupied mixed-port to a free one before starting the core', async () => {
+    const blocker = net.createServer()
+    const busyPort = await new Promise<number>((resolve) =>
+      blocker.listen(0, '127.0.0.1', () => resolve((blocker.address() as net.AddressInfo).port))
+    )
+    try {
+      mocks.getControledMihomoConfig.mockResolvedValue({
+        'log-level': 'info',
+        tun: { enable: false },
+        'mixed-port': busyPort
+      })
+      const core = createFakeCoreProcess(991201)
+      mocks.spawn.mockReturnValue(core)
+
+      const { startCore } = await import('./manager')
+      await startReadyCore(startCore, core)
+
+      expect(mocks.setControledMihomoPorts).toHaveBeenCalledTimes(1)
+      const [ports] = mocks.setControledMihomoPorts.mock.calls[0]
+      expect(ports['mixed-port']).toBeGreaterThan(busyPort)
+      // 换端口必须发生在生成 profile 之前，否则内核拿到的仍是旧端口
+      expect(mocks.setControledMihomoPorts.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.generateProfile.mock.invocationCallOrder[0]
+      )
+    } finally {
+      blocker.close()
+    }
   })
 
   it('records attached core pid for next-start cleanup instead of using a crash watchdog', async () => {

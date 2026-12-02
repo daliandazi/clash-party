@@ -55,6 +55,19 @@ export async function getControledMihomoConfig(force = false): Promise<Partial<I
   return controledMihomoConfig
 }
 
+// 只改端口并落盘，不生成 profile、不热更新内核。供内核启动前修正被占用端口使用：
+// 此时内核尚未运行，随后的 generateProfile 会读取这里写入的新端口。
+export async function setControledMihomoPorts(ports: Partial<IMihomoConfig>): Promise<void> {
+  await controledMihomoWriteQueue.run(async () => {
+    const nextConfig = {
+      ...(controledMihomoConfig || cloneDefaultControledMihomoConfig()),
+      ...ports
+    } as Partial<IMihomoConfig>
+    await atomicWriteFile(controledMihomoConfigPath(), stringify(nextConfig), { encoding: 'utf8' })
+    controledMihomoConfig = nextConfig
+  })
+}
+
 export async function patchControledMihomoConfig(patch: Partial<IMihomoConfig>): Promise<void> {
   await controledMihomoWriteQueue.run(async () => {
     const appConfig = await getAppConfig()
