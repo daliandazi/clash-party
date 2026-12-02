@@ -9,6 +9,8 @@
  * 3. WebSocket.send 发送 (替代 ipcRenderer.send)
  */
 
+import { resolveRustRoute } from './rust-routes'
+
 interface EventHandler {
   (...args: any[]): void
 }
@@ -177,6 +179,10 @@ export async function invoke(channel: string, ...args: any[]): Promise<any> {
     return await window.electron.ipcRenderer.invoke(channel, ...args)
   }
   if (window.__TAURI__) {
+    const route = resolveRustRoute(channel, args)
+    if (route) {
+      return await window.__TAURI__.core.invoke(route.command, route.args)
+    }
     return await bridge.invoke(channel, ...args)
   }
   throw new Error('Neither Electron nor Tauri runtime detected')

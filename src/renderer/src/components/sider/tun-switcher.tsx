@@ -9,7 +9,8 @@ import { CSS } from '@dnd-kit/utilities'
 import React from 'react'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { useTranslation } from 'react-i18next'
-import { send as ipcSend, invoke as ipcInvoke, platform as ipcPlatform } from '../../utils/bridge'
+import { platform } from '@renderer/utils/init'
+import { send as ipcSend, invoke as ipcInvoke } from '../../utils/bridge'
 
 interface Props {
   iconOnly?: boolean
@@ -46,7 +47,7 @@ const TunSwitcher: React.FC<Props> = (props) => {
         const hasPermissions = await ipcInvoke('checkMihomoCorePermissions')
 
         if (!hasPermissions) {
-          if (ipcPlatform === 'win32') {
+          if (platform === 'win32') {
             const confirmed = await ipcInvoke('showTunPermissionDialog')
             if (confirmed) {
               try {

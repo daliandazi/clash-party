@@ -77,11 +77,8 @@ import {
 import { triggerSysProxy } from '../main/sys/sysproxy'
 import { checkUpdate, downloadAndInstallUpdate } from '../main/resolve/autoUpdater'
 import {
-  getFilePath,
-  openFile,
   openUWPTool,
   readImageFileDataURL,
-  readTextFile,
   resetAppConfig,
   setNativeTheme,
   setupFirewall
@@ -126,9 +123,7 @@ import { logDir, rulePath } from '../main/utils/dirs'
 import { installMihomoCore, getGitHubTags, clearVersionCache } from '../main/utils/github'
 import { atomicWriteFile } from '../main/utils/safeFile'
 import i18next from '../shared/i18n'
-import { app } from './electron-shim'
 import { closeFloatingWindow, showContextMenu, showFloatingWindow } from './floating-window-shim'
-import { showMainWindow, closeMainWindow, triggerMainWindow } from './window-shim'
 import {
   closeTrayIcon,
   copyEnv,
@@ -255,7 +250,6 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   getSmartOverrideContent,
   getRuleStr,
   setRuleStr,
-  readTextFile,
   restartCore,
   mihomoHotReloadConfig,
   startMonitor,
@@ -321,23 +315,8 @@ export const asyncHandlers: Record<string, AsyncFn> = {
 
 export const syncHandlers: Record<string, SyncFn> = {
   resetAppConfig,
-  getFilePath,
-  openFile,
   getInterfaces,
   setNativeTheme,
-  getVersion: () => app.getVersion(),
-  platform: () => process.platform,
   updateTrayIconImmediate,
-  showMainWindow,
-  closeMainWindow,
-  triggerMainWindow,
-  setAlwaysOnTop: () => {},
-  isAlwaysOnTop: () => false,
-  openDevTools: () => {},
-  createHeapSnapshot: () => v8.writeHeapSnapshot(path.join(logDir(), `${Date.now()}.heapsnapshot`)),
-  relaunchApp: () => {
-    app.relaunch()
-    app.quit()
-  },
-  quitApp: () => app.quit()
+  createHeapSnapshot: () => v8.writeHeapSnapshot(path.join(logDir(), `${Date.now()}.heapsnapshot`))
 }

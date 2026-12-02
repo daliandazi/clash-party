@@ -1,5 +1,5 @@
 use tauri::{
-    AppHandle, Manager,
+    AppHandle,
     menu::{Menu, MenuItem},
     tray::TrayIconEvent,
 };
@@ -11,26 +11,16 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     if let Some(tray) = app.tray_by_id("main-tray") {
         tray.set_menu(Some(menu))?;
-        tray.on_menu_event(move |app, event| {
-            match event.id().as_ref() {
-                "show" => {
-                    if let Some(w) = app.get_webview_window("main") {
-                        let _ = w.show();
-                        let _ = w.set_focus();
-                    }
-                }
-                "quit" => {
-                    app.exit(0);
-                }
-                _ => {}
+        tray.on_menu_event(move |app, event| match event.id().as_ref() {
+            "show" => crate::commands::show_main(app),
+            "quit" => {
+                app.exit(0);
             }
+            _ => {}
         });
         tray.on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { .. } = event {
-                if let Some(w) = tray.app_handle().get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
+                crate::commands::show_main(tray.app_handle());
             }
         });
     }
