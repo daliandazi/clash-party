@@ -81,7 +81,6 @@ import {
   importLocalBackup,
   reinitScheduler
 } from '../main/resolve/backup'
-import { registerShortcut } from '../main/resolve/shortcut'
 import { applyTheme, fetchThemes, importThemes, resolveThemes } from '../main/resolve/theme'
 import { exportGistAgeSecretKey, generateGistAgeKeyPair, getGistUrl } from '../main/resolve/gistApi'
 import { startMonitor } from '../main/resolve/trafficMonitor'
@@ -102,14 +101,6 @@ import { getAppName } from '../main/utils/appName'
 import { logDir } from '../main/utils/dirs'
 import { installMihomoCore, getGitHubTags, clearVersionCache } from '../main/utils/github'
 import i18next from '../shared/i18n'
-import { closeFloatingWindow, showContextMenu, showFloatingWindow } from './floating-window-shim'
-import {
-  closeTrayIcon,
-  copyEnv,
-  showTrayIcon,
-  updateTrayIcon,
-  updateTrayIconImmediate
-} from './tray-shim'
 
 type AsyncFn = (...args: any[]) => Promise<any>
 type SyncFn = (...args: any[]) => any
@@ -231,7 +222,6 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   showErrorDialog,
   openUWPTool,
   setupFirewall,
-  copyEnv,
   checkUpdate,
   downloadAndInstallUpdate,
   fetchMihomoTags,
@@ -248,12 +238,6 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   fetchThemes,
   importThemes,
   applyTheme,
-  showTrayIcon,
-  closeTrayIcon,
-  updateTrayIcon,
-  showFloatingWindow,
-  closeFloatingWindow,
-  showContextMenu,
   getPluginConfig,
   previewPlugin,
   installPlugin,
@@ -270,13 +254,11 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   getIconDataURL,
   getAppName,
   changeLanguage,
-  setTitleBarOverlay,
-  registerShortcut
+  setTitleBarOverlay
 }
 
 export const syncHandlers: Record<string, SyncFn> = {
   resetAppConfig,
   setNativeTheme,
-  updateTrayIconImmediate,
   createHeapSnapshot: () => v8.writeHeapSnapshot(path.join(logDir(), `${Date.now()}.heapsnapshot`))
 }

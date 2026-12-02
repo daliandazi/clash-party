@@ -21,6 +21,8 @@ class TauriBridge {
   private ws: WebSocket | null = null
   private reconnectTimer: number | null = null
   private eventHandlers: Map<string, Set<EventHandler>> = new Map()
+  // Tauri 事件监听器（event.listen 返回的 unlisten 函数），按 handler 保存。
+  private tauriEventUnlisteners: Map<string, Map<EventHandler, () => void>> = new Map()
   private isConnected = false
   // 队列：WS 未就绪时暂存待发消息，最多 100 条防止内存泄漏
   private sendQueue: Array<{ channel: string; args: any[] }> = []
@@ -74,6 +76,32 @@ class TauriBridge {
     const handlers = this.eventHandlers.get(channel)
     if (handlers) handlers.add(handler)
 
+    // Tauri 模式下，同时用 event.listen 订阅 Rust 发出的同名事件。
+    if (window.__TAURI__?.event?.listen) {
+      const unlistenPromise = window.__TAURI__.event.listen(channel, (payload) => {
+        // payload 为 null 时 args 为空数组，与 Node WS handler({}, ...args) 一致
+        const args = payload ? [payload] : []
+        handler({}, ...args)
+      })
+      if (!this.tauriEventUnlisteners.has(channel)) {
+        this.tauriEventUnlisteners.set(channel, new Map())
+      }
+      const map = this.tauriEventUnlisteners.get(channel)
+      if (map && !map.has(handler)) {
+        unlistenPromise.then((unlisten) => {
+          // handler 可能在 await 期间被 removeListener，此时立即注销
+          const current = this.tauriEventUnlisteners.get(channel)
+          if (current?.has(handler)) {
+            current.set(handler, unlisten)
+          } else {
+            unlisten()
+          }
+        })
+        // 占位；真正的 unlisten 在 then 里 set
+        map.set(handler, () => {})
+      }
+    }
+
     // 首次订阅事件时,确保 WebSocket 已连接
     if (!this.isConnected && !this.ws) {
       this.connectWebSocket().catch((err) => {
@@ -88,6 +116,19 @@ class TauriBridge {
     handlers.delete(handler)
     if (handlers.size === 0) {
       this.eventHandlers.delete(channel)
+    }
+
+    // 注销对应的 Tauri 事件监听
+    const unlisteners = this.tauriEventUnlisteners.get(channel)
+    if (unlisteners) {
+      const unlisten = unlisteners.get(handler)
+      if (unlisten) {
+        unlisten()
+        unlisteners.delete(handler)
+      }
+      if (unlisteners.size === 0) {
+        this.tauriEventUnlisteners.delete(channel)
+      }
     }
   }
 
@@ -118,7 +159,8 @@ class TauriBridge {
   }
 
   private async connectWebSocket(): Promise<void> {
-    const port = await this.getPort()
+    // bun 构建的 node-backend 事件 WS 在单独端口，由 Rust 上报
+    const port = await window.__TAURI__!.core.invoke<number>('get_node_ws_port')
     const wsUrl = `ws://127.0.0.1:${port}/ws/events`
 
     this.ws = new WebSocket(wsUrl)
@@ -227,6 +269,26 @@ export function send(channel: string, ...args: any[]): void {
     return
   }
   if (window.__TAURI__) {
+    // macOS 流量图标：前端 push 的图标路由到 Rust 命令，其余 send 仍走 Node。
+    if (channel === 'trayIconUpdate') {
+      const [png, enabled] = args
+      window.__TAURI__.core.invoke('tray_traffic_icon', { png, enabled }).catch((err) => {
+        console.error(`[bridge] tray_traffic_icon failed: ${err}`)
+      })
+      return
+    }
+    if (channel === 'updateTrayMenu') {
+      window.__TAURI__.core.invoke('update_tray_menu', {}).catch((err) => {
+        console.error(`[bridge] update_tray_menu failed: ${err}`)
+      })
+      return
+    }
+    if (channel === 'updateFloatingWindow') {
+      window.__TAURI__.core.invoke('update_floating_window', {}).catch((err) => {
+        console.error(`[bridge] update_floating_window failed: ${err}`)
+      })
+      return
+    }
     bridge.send(channel, ...args)
     return
   }

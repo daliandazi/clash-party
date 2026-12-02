@@ -1,11 +1,29 @@
 use std::process::Stdio;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
 static NODE_PORT: Mutex<Option<u16>> = Mutex::new(None);
 static NODE_CHILD_PID: Mutex<Option<u32>> = Mutex::new(None);
+/// bun 编译的 node-backend 另起的事件 WS 端口（`__WS_PORT__=`）；None 表示与 HTTP 同端口。
+static NODE_WS_PORT: Mutex<Option<u16>> = Mutex::new(None);
+
+/// 事件 WS 端口：bun 构建单独上报，否则回退到 HTTP 端口。
+pub fn get_ws_port() -> Option<u16> {
+    NODE_WS_PORT.lock().ok().and_then(|p| *p).or_else(get_port)
+}
+/// 轻量模式标志：node 退出后如果此标志为真，则整个 app 也退出。
+static LIGHTWEIGHT_MODE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_lightweight_mode(enabled: bool) {
+    LIGHTWEIGHT_MODE.store(enabled, Ordering::Relaxed);
+}
+
+fn lightweight_mode() -> bool {
+    LIGHTWEIGHT_MODE.load(Ordering::Relaxed)
+}
 
 pub fn get_port() -> Option<u16> {
     NODE_PORT.lock().ok().and_then(|p| *p)
@@ -138,12 +156,21 @@ pub async fn start_node_backend(app: &AppHandle) {
     }
 
     let app_clone = app.clone();
+    let lightweight_app = app.clone();
     if let Some(stdout) = child.stdout.take() {
         tokio::spawn(async move {
             let reader = BufReader::new(stdout);
             let mut lines = reader.lines();
             while let Ok(Some(line)) = lines.next_line().await {
-                if let Some(port_str) = line.strip_prefix("__PORT__=") {
+                // __WS_PORT__ 先于 __PORT__ 输出，前端拿到 HTTP 端口时 WS 端口已就绪
+                if let Some(port_str) = line.strip_prefix("__WS_PORT__=") {
+                    if let (Ok(port), Ok(mut lock)) =
+                        (port_str.trim().parse::<u16>(), NODE_WS_PORT.lock())
+                    {
+                        log::info!("Node backend event ws on port {}", port);
+                        *lock = Some(port);
+                    }
+                } else if let Some(port_str) = line.strip_prefix("__PORT__=") {
                     if let Ok(port) = port_str.trim().parse::<u16>() {
                         log::info!("Node backend listening on port {}", port);
                         if let Ok(mut lock) = NODE_PORT.lock() {
@@ -178,6 +205,11 @@ pub async fn start_node_backend(app: &AppHandle) {
         // 子进程退出后清理 pid 记录
         if let Ok(mut lock) = NODE_CHILD_PID.lock() {
             *lock = None;
+        }
+        // 轻量模式：node 启动独立内核后自行退出，Rust 也应退出。
+        if lightweight_mode() {
+            log::info!("Lightweight mode: node backend exited, quitting app");
+            lightweight_app.exit(0);
         }
     });
 }

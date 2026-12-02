@@ -42,7 +42,22 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   readImageFileDataURL: { command: 'read_image_data_url', args: ([filePath]) => ({ filePath }) },
   getInterfaces: { command: 'get_interfaces', args: noArgs },
   getFileStr: { command: 'get_work_file_str', args: ([path]) => ({ path }) },
-  setFileStr: { command: 'set_work_file_str', args: ([path, content]) => ({ path, content }) }
+  setFileStr: { command: 'set_work_file_str', args: ([path, content]) => ({ path, content }) },
+  showTrayIcon: { command: 'show_tray_icon', args: noArgs },
+  closeTrayIcon: { command: 'close_tray_icon', args: noArgs },
+  updateTrayIcon: { command: 'update_tray_icon', args: noArgs },
+  updateTrayIconImmediate: {
+    command: 'update_tray_icon_immediate',
+    args: ([sysProxyEnabled, tunEnabled]) => ({ sysProxyEnabled, tunEnabled })
+  },
+  copyEnv: { command: 'copy_env', args: ([type]) => ({ envType: type }) },
+  registerShortcut: {
+    command: 'register_shortcut',
+    args: ([oldShortcut, newShortcut, action]) => ({ oldShortcut, newShortcut, action })
+  },
+  showFloatingWindow: { command: 'show_floating_window', args: noArgs },
+  closeFloatingWindow: { command: 'close_floating_window', args: noArgs },
+  showContextMenu: { command: 'show_context_menu', args: noArgs }
 }
 
 export function resolveRustRoute(channel: string, args: unknown[]): RustRoute | null {

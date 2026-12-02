@@ -106,4 +106,46 @@ describe('resolveRustRoute', () => {
       args: {}
     })
   })
+
+  it('maps phase 3a tray and copyEnv channels', () => {
+    expect(resolveRustRoute('showTrayIcon', [])).toEqual({
+      command: 'show_tray_icon',
+      args: {}
+    })
+    expect(resolveRustRoute('closeTrayIcon', [])).toEqual({
+      command: 'close_tray_icon',
+      args: {}
+    })
+    expect(resolveRustRoute('updateTrayIcon', [])).toEqual({
+      command: 'update_tray_icon',
+      args: {}
+    })
+    expect(resolveRustRoute('updateTrayIconImmediate', [true, false])).toEqual({
+      command: 'update_tray_icon_immediate',
+      args: { sysProxyEnabled: true, tunEnabled: false }
+    })
+    expect(resolveRustRoute('copyEnv', ['bash'])).toEqual({
+      command: 'copy_env',
+      args: { envType: 'bash' }
+    })
+  })
+
+  it('maps phase 3b shortcut and floating window channels', () => {
+    expect(resolveRustRoute('registerShortcut', ['old', 'new', 'showWindowShortcut'])).toEqual({
+      command: 'register_shortcut',
+      args: { oldShortcut: 'old', newShortcut: 'new', action: 'showWindowShortcut' }
+    })
+    expect(resolveRustRoute('showFloatingWindow', [])).toEqual({
+      command: 'show_floating_window',
+      args: {}
+    })
+    expect(resolveRustRoute('closeFloatingWindow', [])).toEqual({
+      command: 'close_floating_window',
+      args: {}
+    })
+    expect(resolveRustRoute('showContextMenu', [])).toEqual({
+      command: 'show_context_menu',
+      args: {}
+    })
+  })
 })

@@ -14,6 +14,50 @@ const ALLOWED_ORIGINS =
 const eventBus = new EventEmitter()
 eventBus.setMaxListeners(100)
 
+interface BunSocket {
+  send(data: string): void
+}
+
+interface BunRuntime {
+  serve(options: {
+    port: number
+    hostname: string
+    fetch(req: Request, server: { upgrade(req: Request): boolean }): Response | undefined
+    websocket: {
+      open(ws: BunSocket): void
+      close(ws: BunSocket): void
+      message(): void
+    }
+  }): { port: number; stop(): void }
+}
+
+function startBunEventServer(bun: BunRuntime): { port: number; stop(): void } {
+  const listeners = new Map<BunSocket, (data: unknown) => void>()
+  return bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(req, srv) {
+      if (new URL(req.url).pathname === '/ws/events' && srv.upgrade(req)) return undefined
+      return new Response('Not Found', { status: 404 })
+    },
+    websocket: {
+      open(ws) {
+        const onBroadcast = (data: unknown): void => ws.send(JSON.stringify(data))
+        listeners.set(ws, onBroadcast)
+        eventBus.on('__broadcast__', onBroadcast)
+      },
+      close(ws) {
+        const onBroadcast = listeners.get(ws)
+        if (onBroadcast) eventBus.off('__broadcast__', onBroadcast)
+        listeners.delete(ws)
+      },
+      message() {
+        // 前端→后端的 send 通道目前不经事件 WS 处理
+      }
+    }
+  })
+}
+
 export function broadcastEvent(channel: string, ...args: unknown[]): void {
   eventBus.emit('__broadcast__', { channel, args })
 }
@@ -155,6 +199,28 @@ export async function startServer(
 
   const server = createServer(app)
 
+  // bun 编译的二进制里 http.Server 的 upgrade 事件不会触发，ws 握手永远挂起。
+  // 这时另起一个 Bun.serve 只负责 /ws/events，端口通过 __WS_PORT__ 告诉 Tauri。
+  const bun = (globalThis as { Bun?: BunRuntime }).Bun
+  if (bun) {
+    const wsServer = startBunEventServer(bun)
+    process.stdout.write(`__WS_PORT__=${wsServer.port}\n`)
+    return new Promise((resolve) => {
+      server.listen(port, '127.0.0.1', () => {
+        const addr = server.address()
+        const actualPort = typeof addr === 'object' && addr ? addr.port : port
+        resolve({
+          port: actualPort,
+          close: () =>
+            new Promise<void>((res) => {
+              wsServer.stop()
+              server.close(() => res())
+            })
+        })
+      })
+    })
+  }
+
   const wss = new WebSocketServer({ server, path: '/ws/events' })
 
   wss.on('connection', (ws) => {
@@ -171,7 +237,6 @@ export async function startServer(
     server.listen(port, '127.0.0.1', () => {
       const addr = server.address()
       const actualPort = typeof addr === 'object' && addr ? addr.port : port
-      console.log(`[node-backend] listening on 127.0.0.1:${actualPort}`)
       resolve({
         port: actualPort,
         close: () => new Promise<void>((res) => server.close(() => res()))

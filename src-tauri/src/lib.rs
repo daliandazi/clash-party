@@ -1,8 +1,14 @@
+mod app_config;
 mod commands;
+mod events;
 mod files;
+mod floating;
 mod fsutil;
 mod glass;
+mod i18n;
+mod node_client;
 mod paths;
+mod shortcut;
 mod sidecar;
 mod system;
 mod tray;
@@ -16,6 +22,8 @@ const NODE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn run() {
     env_logger::init();
+    // 必须在创建任何 reqwest Client 之前安装；重复安装返回 Err，可忽略
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let builder = tauri::Builder::default()
         // single-instance 必须最先注册
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -32,14 +40,13 @@ pub fn run() {
             commands::show_main_window,
             commands::hide_main_window,
             commands::trigger_main_window,
-            commands::show_floating_window,
-            commands::hide_floating_window,
             commands::set_always_on_top,
             commands::is_always_on_top,
             commands::open_devtools,
             commands::relaunch_app,
             commands::quit_app,
             commands::get_node_backend_port,
+            commands::get_node_ws_port,
             system::get_version,
             system::get_platform,
             system::read_text_file,
@@ -57,6 +64,19 @@ pub fn run() {
             files::get_interfaces,
             files::get_work_file_str,
             files::set_work_file_str,
+            tray::show_tray_icon,
+            tray::close_tray_icon,
+            tray::update_tray_icon,
+            tray::update_tray_icon_immediate,
+            tray::tray_traffic_icon,
+            tray::update_tray_menu,
+            tray::copy_env,
+            shortcut::register_shortcut,
+            floating::show_floating_window,
+            floating::close_floating_window,
+            floating::trigger_floating_window,
+            floating::show_context_menu,
+            floating::update_floating_window,
         ])
         .on_window_event(|window, event| {
             // 与 Electron 版一致：关闭主窗口只是隐藏，托盘仍可唤回
@@ -65,6 +85,7 @@ pub fn run() {
             {
                 api.prevent_close();
                 let _ = window.hide();
+                commands::hide_dock_if_configured(window.app_handle());
             }
         })
         .setup(|app| {
@@ -78,6 +99,18 @@ pub fn run() {
             let app_for_sidecar = app_handle.clone();
             tauri::async_runtime::spawn(async move {
                 sidecar::start_node_backend(&app_for_sidecar).await;
+            });
+
+            // 订阅 node 事件（影响托盘的 channel 重建菜单/刷新图标）。
+            node_client::subscribe_events(app_handle.clone());
+
+            // 启动时注册全局快捷键，并按 showFloatingWindow 决定是否显示悬浮窗。
+            let app_for_shortcuts = app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                shortcut::init_shortcuts(app_for_shortcuts.clone()).await;
+                if show_floating_at_startup(&app_for_shortcuts) {
+                    floating::show_floating_window(app_for_shortcuts);
+                }
             });
 
             let app_for_fallback = app_handle.clone();
@@ -103,4 +136,14 @@ pub fn run() {
                 sidecar::stop_node_backend(NODE_SHUTDOWN_TIMEOUT);
             }
         });
+}
+
+/// 启动时 `showFloatingWindow == true` 则显示悬浮窗。
+fn show_floating_at_startup<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    match paths::data_dir(app) {
+        Ok(dir) => {
+            app_config::read_app_config(&paths::app_config_path(&dir)).show_floating_window()
+        }
+        Err(_) => false,
+    }
 }

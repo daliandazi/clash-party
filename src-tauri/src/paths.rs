@@ -58,6 +58,31 @@ pub fn work_dir(data_dir: &Path, diff_work_dir: bool, current: Option<&str>) -> 
     }
 }
 
+pub fn log_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("logs")
+}
+
+/// 内核目录：打包时为 exe 同级目录，dev 模式为 `extra/sidecar`。
+/// 与 `src/main/utils/dirs.ts` 的 `mihomoCoreDir()` 一致。
+pub fn core_dir() -> PathBuf {
+    let exe_path = std::env::current_exe().unwrap_or_default();
+    let Some(exe_dir) = exe_path.parent() else {
+        return PathBuf::from("extra/sidecar");
+    };
+    let is_bundled = exe_dir.to_string_lossy().contains(".app/Contents/MacOS");
+    if is_bundled {
+        exe_dir.to_path_buf()
+    } else {
+        // dev 模式：exe 在 src-tauri/target/debug/，向上三级到项目根，再进 extra/sidecar
+        let workspace = exe_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .unwrap_or(exe_dir);
+        workspace.join("extra").join("sidecar")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,5 +146,10 @@ mod tests {
         assert_eq!(work_dir(d, false, Some("abc")), Path::new("/data/work"));
         assert_eq!(work_dir(d, true, None), Path::new("/data/work/default"));
         assert_eq!(work_dir(d, true, Some("abc")), Path::new("/data/work/abc"));
+    }
+
+    #[test]
+    fn builds_log_dir() {
+        assert_eq!(log_dir(Path::new("/data")), Path::new("/data/logs"));
     }
 }

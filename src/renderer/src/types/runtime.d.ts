@@ -4,6 +4,9 @@ declare global {
       core: {
         invoke<T>(command: string, args?: unknown): Promise<T>
       }
+      event: {
+        listen<T = unknown>(channel: string, handler: (payload: T) => void): Promise<() => void>
+      }
       window: {
         getCurrentWindow(): {
           startDragging(): Promise<void>

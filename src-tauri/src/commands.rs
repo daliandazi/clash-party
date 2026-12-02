@@ -18,7 +18,36 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+    // useDockIcon == false 时：显示主窗口时恢复 Dock（仅 macOS）。
+    restore_dock_visibility(app);
 }
+
+/// `useDockIcon == false` 时，主窗口显示时恢复 Dock、隐藏时隐藏 Dock（仅 macOS）。
+#[cfg(target_os = "macos")]
+fn restore_dock_visibility<R: Runtime>(app: &AppHandle<R>) {
+    if let Ok(dir) = paths::data_dir(app) {
+        let config = crate::app_config::read_app_config(&paths::app_config_path(&dir));
+        if !config.use_dock_icon() {
+            let _ = app.set_dock_visibility(true);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn restore_dock_visibility<R: Runtime>(_app: &AppHandle<R>) {}
+
+#[cfg(target_os = "macos")]
+pub fn hide_dock_if_configured<R: Runtime>(app: &AppHandle<R>) {
+    if let Ok(dir) = paths::data_dir(app) {
+        let config = crate::app_config::read_app_config(&paths::app_config_path(&dir));
+        if !config.use_dock_icon() {
+            let _ = app.set_dock_visibility(false);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn hide_dock_if_configured<R: Runtime>(_app: &AppHandle<R>) {}
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -55,13 +84,29 @@ pub fn trigger_main_window<R: Runtime>(
     app: AppHandle<R>,
     force: Option<bool>,
 ) -> Result<(), String> {
-    let w = main_window(&app)?;
-    let behavior = read_trigger_behavior(&paths::app_config_path(&paths::data_dir(&app)?));
+    trigger_main(&app, force)
+}
+
+/// 快捷键：与 Electron `triggerMainWindow(true)` 一致。
+pub fn trigger_main_window_force<R: Runtime>(app: &AppHandle<R>) {
+    let _ = trigger_main(app, Some(true));
+}
+
+/// 托盘左键点击：与 Electron `triggerMainWindow()`（无 force）一致。
+pub fn trigger_main_window_from_tray<R: Runtime>(app: &AppHandle<R>) {
+    let _ = trigger_main(app, None);
+}
+
+fn trigger_main<R: Runtime>(app: &AppHandle<R>, force: Option<bool>) -> Result<(), String> {
+    let w = main_window(app)?;
+    let behavior = read_trigger_behavior(&paths::app_config_path(&paths::data_dir(app)?));
     let visible = w.is_visible().unwrap_or(false);
     if should_hide(force.unwrap_or(false), &behavior, visible) {
-        w.hide().map_err(|e| e.to_string())
+        w.hide().map_err(|e| e.to_string())?;
+        hide_dock_if_configured(app);
+        Ok(())
     } else {
-        show_main(&app);
+        show_main(app);
         Ok(())
     }
 }
@@ -81,20 +126,6 @@ pub fn is_always_on_top<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub fn show_floating_window<R: Runtime>(app: AppHandle<R>) {
-    if let Some(w) = app.get_webview_window("floating") {
-        let _ = w.show();
-    }
-}
-
-#[tauri::command]
-pub fn hide_floating_window<R: Runtime>(app: AppHandle<R>) {
-    if let Some(w) = app.get_webview_window("floating") {
-        let _ = w.hide();
-    }
-}
-
-#[tauri::command]
 pub fn open_devtools<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     main_window(&app)?.open_devtools();
     Ok(())
@@ -109,6 +140,13 @@ pub fn relaunch_app<R: Runtime>(app: AppHandle<R>) {
 #[tauri::command]
 pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
     app.exit(0);
+}
+
+#[tauri::command]
+pub async fn get_node_ws_port() -> Result<u16, String> {
+    // HTTP 端口就绪时 WS 端口一定已上报（见 sidecar）
+    get_node_backend_port().await?;
+    crate::sidecar::get_ws_port().ok_or_else(|| "Node backend ws port not available".into())
 }
 
 #[tauri::command]
