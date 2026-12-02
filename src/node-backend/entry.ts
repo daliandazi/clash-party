@@ -2,12 +2,10 @@ import { registerHandlers, startServer } from './server'
 
 async function cleanup(): Promise<void> {
   try {
+    // 阶段 4a：系统代理已由 Rust 在 RunEvent::Exit 里关闭（force + helper 超时 750ms），
+    // 这里只负责停内核。
     const { stopCoreForExit } = await import('../main/core/manager')
-    const { triggerSysProxy } = await import('../main/sys/sysproxy')
-    await Promise.allSettled([
-      stopCoreForExit(),
-      triggerSysProxy(false, { helperTimeout: 750, force: true })
-    ])
+    await stopCoreForExit()
   } catch {
     // 退出时 best-effort，不抛错
   }

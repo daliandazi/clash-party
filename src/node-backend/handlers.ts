@@ -28,7 +28,8 @@ import {
   patchMihomoConfig,
   mihomoSmartGroupWeights,
   mihomoSmartFlushCache,
-  mihomoRulesDisable
+  mihomoRulesDisable,
+  getMihomoRuntimeConfig
 } from '../main/core/mihomoApi'
 import { checkAutoRun, disableAutoRun, enableAutoRun } from '../main/sys/autoRun'
 import {
@@ -65,10 +66,8 @@ import {
   requestTunPermissions,
   checkHighPrivilegeCore,
   showTunPermissionDialog,
-  showErrorDialog,
-  triggerSysProxyChecked
+  showErrorDialog
 } from '../main/core/manager'
-import { triggerSysProxy } from '../main/sys/sysproxy'
 import { checkUpdate, downloadAndInstallUpdate } from '../main/resolve/autoUpdater'
 import { openUWPTool, resetAppConfig, setNativeTheme, setupFirewall } from '../main/sys/misc'
 import { getRuntimeConfig, getRuntimeConfigStr } from '../main/core/factory'
@@ -152,6 +151,12 @@ async function clearMihomoVersionCache(): Promise<void> {
   clearVersionCache('MetaCubeX', 'mihomo')
 }
 
+// 返回内核运行时 `/configs`（含 mixed-port 等实际绑定状态）。供 Rust `trigger_sys_proxy_checked`
+// 开启系统代理前确认内核确实在 mixed-port 监听（对应 manager.ts 的 getMihomoRuntimeConfig）。
+async function mihomoRuntimeConfig(): Promise<unknown> {
+  return await getMihomoRuntimeConfig()
+}
+
 export const asyncHandlers: Record<string, AsyncFn> = {
   mihomoVersion,
   mihomoCloseConnection,
@@ -205,11 +210,11 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   getRuntimeConfig,
   getRuntimeConfigStr,
   getSmartOverrideContent,
+  mihomoRuntimeConfig,
   restartCore,
   mihomoHotReloadConfig,
   startMonitor,
   quitWithoutCore,
-  triggerSysProxy: triggerSysProxyChecked,
   checkTunPermissions,
   grantTunPermissions,
   manualGrantCorePermition,

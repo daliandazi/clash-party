@@ -57,7 +57,8 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   },
   showFloatingWindow: { command: 'show_floating_window', args: noArgs },
   closeFloatingWindow: { command: 'close_floating_window', args: noArgs },
-  showContextMenu: { command: 'show_context_menu', args: noArgs }
+  showContextMenu: { command: 'show_context_menu', args: noArgs },
+  triggerSysProxy: { command: 'trigger_sys_proxy_checked', args: ([enable]) => ({ enable }) }
 }
 
 export function resolveRustRoute(channel: string, args: unknown[]): RustRoute | null {

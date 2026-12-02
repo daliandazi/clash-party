@@ -753,7 +753,9 @@ async fn switch_mode<R: Runtime>(app: &AppHandle<R>, mode: &str) {
 }
 
 async fn toggle_sysproxy<R: Runtime>(app: &AppHandle<R>, enable: bool) {
-    let _ = node_client::invoke("triggerSysProxy", json!([enable])).await;
+    // 阶段 4a：系统代理切到 Rust 实现；配置写入仍走 node（config 未迁）。
+    let data_dir = paths::data_dir(app).unwrap_or_default();
+    let _ = crate::sysproxy::trigger_sys_proxy(data_dir, enable, false, None).await;
     let _ = node_client::invoke(
         "patchAppConfig",
         json!([{ "sysProxy": { "enable": enable } }]),

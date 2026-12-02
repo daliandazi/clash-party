@@ -54,6 +54,21 @@ await build({
           return undefined
         })
 
+        // 阶段 4a：系统代理 / PAC 已迁到 Rust，Node 内部调用重定向到 rust-bridge shim
+        build.onResolve({ filter: /sys\/sysproxy$/ }, (args) => {
+          if (args.resolveDir.startsWith(mainDir)) {
+            return { path: resolve(shimDir, 'sysproxy-shim.ts') }
+          }
+          return undefined
+        })
+
+        build.onResolve({ filter: /resolve\/server$/ }, (args) => {
+          if (args.resolveDir.startsWith(mainDir)) {
+            return { path: resolve(shimDir, 'server-shim.ts') }
+          }
+          return undefined
+        })
+
         // native 模块 stub — macOS 上不需要这些
         const nativeStubs = ['sysproxy-rs', 'cpu-features', 'ssh2', 'file-icon', 'file-icon-info']
         build.onResolve({ filter: new RegExp(`^(${nativeStubs.join('|')})$`) }, (args) => {

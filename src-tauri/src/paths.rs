@@ -62,6 +62,34 @@ pub fn log_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("logs")
 }
 
+/// 资源目录：打包时为 `Contents/Resources`，dev 模式为项目根 `extra`。
+/// 与 sidecar 里传给 node 的 `NODE_BACKEND_RESOURCES_DIR` 一致。
+fn resources_dir() -> PathBuf {
+    let exe_path = std::env::current_exe().unwrap_or_default();
+    let Some(exe_dir) = exe_path.parent() else {
+        return PathBuf::from("extra");
+    };
+    let is_bundled = exe_dir.to_string_lossy().contains(".app/Contents/MacOS");
+    if is_bundled {
+        exe_dir
+            .parent()
+            .map(|p| p.join("Resources"))
+            .unwrap_or_else(|| exe_dir.join("Resources"))
+    } else {
+        let workspace = exe_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .unwrap_or(exe_dir);
+        workspace.join("extra")
+    }
+}
+
+/// 资源里的 `files/` 目录（helper 等），与 `src/main/utils/dirs.ts` 的 `resourcesFilesDir()` 一致。
+pub fn resources_files_dir() -> PathBuf {
+    resources_dir().join("files")
+}
+
 /// 内核目录：打包时为 exe 同级目录，dev 模式为 `extra/sidecar`。
 /// 与 `src/main/utils/dirs.ts` 的 `mihomoCoreDir()` 一致。
 pub fn core_dir() -> PathBuf {

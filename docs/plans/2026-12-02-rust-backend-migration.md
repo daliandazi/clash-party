@@ -241,3 +241,54 @@ Dock 图标（macOS）：启动时如果 `useDockIcon == false`，调用 `app.se
 - 从 `src/node-backend/handlers.ts` 删掉已迁走的 channel 及无用的 import。`tray-shim`、`floating-window-shim` 仍要保留，因为 `src/main` 内部还在引用它们。
 - 纯逻辑必须有单元测试：菜单标签格式化、图标状态选择、自定义图标回退、env 文本、i18n 回退、accelerator 转换、配置读取默认值。
 - 验证：`cargo fmt`、`cargo clippy --all-targets`（零警告）、`cargo test`、`pnpm exec vitest run`、`pnpm run format:check && pnpm run lint:check && pnpm run typecheck`、`pnpm run build:node`、`cargo build`。
+
+---
+
+## 阶段 4：系统代理、PAC、SSID、开机启动、DNS、TUN 权限
+
+### 所有权划分
+
+这些模块在 Node 内部也被调用（`manager.ts`、`lifecycle.ts`、`init.ts`、`entry.ts` 的退出清理）。调用方是前端 handler 的部分迁到 Rust。Node 内部的调用改成通过 Rust 回调的 HTTP 接口走 Rust 实现，保证同一时刻只有一份实现在改系统状态。
+
+**Rust → Node 的反向通道**：Rust 在 `127.0.0.1` 上起一个只接受本机连接的 HTTP 服务（随机端口 + 随机 token，经环境变量 `RUST_BRIDGE_PORT`、`RUST_BRIDGE_TOKEN` 传给 Node）。Node 端新建 `src/node-backend/rust-bridge.ts`：`rustInvoke(command, args)` 调用 `POST /invoke/{command}`，header `X-Bridge-Token` 带 token，body 是 JSON 对象。这样 Node 内部调用 `triggerSysProxy` 等函数时，esbuild 会把这些模块重定向到调用 Rust 的 shim（参考现有 `build.ts` 的 onResolve 写法）。
+
+### 4a：系统代理和 PAC（Rust 实现）
+
+- `src-tauri/src/sysproxy.rs`，行为对照 `src/main/sys/sysproxy.ts`：
+  - `trigger_sys_proxy(enable, only_if_online_or_force)`：串行队列（`tokio::sync::Mutex`）；离线且非 force 时 5 秒后重试，后来的调用会取消之前排队的重试（序号判断，与 TS 一致）。
+  - 启用：先禁用再启用。macOS 调 helper：通过 `/tmp/mihomo-party-helper.sock` 上的 HTTP，`POST /pac {url}` 或 `POST /global {host, port, bypass}`，禁用是 `GET /off`。Windows/Linux 用 `sysproxy` crate（0.3），其中 auto 对应 `Autoproxy`，manual 对应 `Sysproxy`。
+  - Unix socket 上的 HTTP 用 `hyper` + `hyperlocal`，或者用 `tokio::net::UnixStream` 手写一个最小的 HTTP/1.1 请求（请求很简单，后者依赖更少，优先选它）。超时可配置。
+  - helper 修复逻辑（`helperRequest` 的重试、`startHelperService`、`requestSocketRecreation`）按原样移植，`osascript` 用 `std::process::Command` 加参数数组调用，不要拼 shell 字符串，除非 TS 里本来就要传给 `do shell script`（这时要沿用 TS 的 `shellQuote` 写法）。
+  - bypass 默认值和 TS 的 `defaultBypass` 一致；Windows 用 `;` 拼接，其他平台用 `,`。
+  - `sysProxy.host`、`mode`、`bypass`、`pacScript` 从 `config.yaml` 读，`mixed-port` 从 `mihomo.yaml` 读（扩展 `app_config.rs`）。
+- `src-tauri/src/pac.rs`：PAC 服务。用 tokio TcpListener 写一个最小 HTTP 服务，任何请求都返回 `Content-Type: application/x-ns-proxy-autoconfig` 和脚本内容。端口从 10000 起找第一个可用的；绑定地址是 `sysProxy.host` 或 `127.0.0.1`。默认脚本与 `resolve/server.ts` 一致，`%mixed-port%` 要替换成实际端口。只在 `mode == "auto"` 时启动；`stop` 时关掉 listener。
+- 在线判断：存在非回环且非 link-local 的网卡地址就算在线（用 `if-addrs`），与 shim 的 `net.isOnline` 一致。
+- `triggerSysProxy` channel 对应 `triggerSysProxyChecked`：开启前要确认内核确实在 `mixed-port` 上监听，否则返回错误，错误文本取 i18n 的 `mihomo.error.coreNotRunning` 或 `mihomo.error.mixedPortUnavailable`（`{{port}}` 插值）。确认的方法是通过 node_client 调 `getRuntimeConfig`（一个新的 Node handler，返回内核 `/configs`。如果不存在就新增，名字叫 `mihomoRuntimeConfig`，在 handlers.ts 里包一层 `getMihomoRuntimeConfig`），比较 `mixed-port`，重试 2 次，间隔分别为 300ms、600ms。
+- Node 内部的 `triggerSysProxy`（来自 manager、init、entry）改走 rust-bridge 的 `trigger_sys_proxy`。
+- 托盘和快捷键里切换系统代理时，直接调 Rust 函数，不再经过 node_client。
+- 前端 channel `triggerSysProxy` 加入 rust-routes。
+- 在 Rust 的 `RunEvent::Exit` 里，先关系统代理（force，helper 超时 750ms），再停 Node。Node `entry.ts` 退出清理里的 `triggerSysProxy(false)` 删除，因为它已经由 Rust 负责。
+
+### 4b：开机启动、TUN 权限、SSID、DNS
+
+- `src-tauri/src/autorun.rs`：`check_auto_run`、`enable_auto_run`、`disable_auto_run`，各平台行为与 `sys/autoRun.ts` 一致。macOS 用 osascript 的 login item，参数里的 `.app` 路径取当前 exe。Windows 的计划任务 XML 和注册表兜底照搬 TS。Linux 写 `~/.config/autostart/mihomo-party.desktop`。
+- `src-tauri/src/permissions.rs`：
+  - `check_mihomo_core_permissions`：macOS/Linux 检查内核文件的 setuid 位且属主为 root，Windows 检查是否为管理员。
+  - `grant_tun_permissions`：内核名白名单、路径校验、osascript 或 pkexec，与 TS 一致。
+  - `check_admin_privileges`：Windows 用 `fltmc`，失败再试 `net session`，结果缓存；非 Windows 返回 true。
+  - `check_high_privilege_core`、`request_tun_permissions`、`restart_as_admin`（Windows 用 PowerShell 提权后再 `app.exit(0)`；重启前通过 node_client 调 `stopCore`）。
+  - `show_tun_permission_dialog` 和 `show_error_dialog` 用 `tauri-plugin-dialog` 的阻塞消息框，文案取 i18n。
+  - 内核路径用 `paths::core_dir()` 加内核名（Windows 加 `.exe`）。内核名从 `config.yaml` 的 `core` 读，默认 `mihomo`。
+  - Node 内部对这些函数的调用（manager、permissions 的 startup 校验）改走 rust-bridge。
+- `src-tauri/src/ssid.rs`：
+  - 获取 SSID 的方式按平台处理：macOS 先用 airport，再用 networksetup；Windows 用 netsh；Linux 用 iwconfig。
+  - macOS 用 `scutil -w State:/Network/Global/IPv4` 监听网络变化，进程每次退出后防抖 500ms 再检测，然后重启监听，两次重启至少间隔 1 秒。其他平台每 15 秒轮询一次。
+  - 切换逻辑与 `handleSSIDChange` 一致，所有写操作都经 node_client：`patchAppConfig`、`patchControledMihomoConfig`、`patchMihomoConfig`、`changeCurrentProfile`。执行后发出对应事件，并刷新托盘。
+  - 启动时由 Rust 开启 SSID 监听；Node `init()` 里的 `startSSIDCheck` 不再被 Tauri 调用（Tauri 只调用了 `initBasic`，这点已经确认）。
+- `src-tauri/src/dns.rs`：`set_public_dns`、`recover_dns(force, timeout)`，仅 macOS，行为与 `core/dns.ts` 一致：获取默认网卡和服务，优先走 helper 的 `POST /dns {service, dns}`，失败时用 osascript 兜底；带 timeout 时不兜底。`originDNS` 的读写经 node_client 调 `patchAppConfig`。Node manager 里的 `setPublicDNS`、`recoverDNS` 改走 rust-bridge。
+
+**迁到 Rust 的 channel**：`triggerSysProxy`、`checkAutoRun`、`enableAutoRun`、`disableAutoRun`、`checkTunPermissions`、`grantTunPermissions`、`manualGrantCorePermition`、`checkAdminPrivileges`、`restartAsAdmin`、`checkMihomoCorePermissions`、`requestTunPermissions`、`checkHighPrivilegeCore`、`showTunPermissionDialog`、`showErrorDialog`。
+
+### 已知问题（单独修，不在本阶段）
+
+- 打包后的 app 资源里没有 `party.mihomo.helper.plist`，helper 自动修复会失败。只有 helper 已安装的机器不受影响。

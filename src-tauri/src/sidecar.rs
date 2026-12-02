@@ -14,6 +14,27 @@ static NODE_WS_PORT: Mutex<Option<u16>> = Mutex::new(None);
 pub fn get_ws_port() -> Option<u16> {
     NODE_WS_PORT.lock().ok().and_then(|p| *p).or_else(get_port)
 }
+
+/// rust-bridge 的端口/token 由 lib.rs 启动后写入，启动 node 时经环境变量传入。
+static RUST_BRIDGE_PORT: Mutex<Option<u16>> = Mutex::new(None);
+static RUST_BRIDGE_TOKEN: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn set_rust_bridge(port: u16, token: String) {
+    if let Ok(mut p) = RUST_BRIDGE_PORT.lock() {
+        *p = Some(port);
+    }
+    if let Ok(mut t) = RUST_BRIDGE_TOKEN.lock() {
+        *t = Some(token);
+    }
+}
+
+fn rust_bridge_port() -> Option<u16> {
+    RUST_BRIDGE_PORT.lock().ok().and_then(|p| *p)
+}
+
+fn rust_bridge_token() -> Option<String> {
+    RUST_BRIDGE_TOKEN.lock().ok().and_then(|t| t.clone())
+}
 /// 轻量模式标志：node 退出后如果此标志为真，则整个 app 也退出。
 static LIGHTWEIGHT_MODE: AtomicBool = AtomicBool::new(false);
 
@@ -129,8 +150,8 @@ pub async fn start_node_backend(app: &AppHandle) {
         workspace.join("extra")
     };
 
-    let mut child = match Command::new(&sidecar)
-        .env("NODE_BACKEND_PORT", port_hint.to_string())
+    let mut cmd = Command::new(&sidecar);
+    cmd.env("NODE_BACKEND_PORT", port_hint.to_string())
         .env(
             "NODE_BACKEND_DATA_DIR",
             data_dir.to_string_lossy().to_string(),
@@ -140,9 +161,15 @@ pub async fn start_node_backend(app: &AppHandle) {
             resources_dir.to_string_lossy().to_string(),
         )
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
+        .stderr(Stdio::piped());
+
+    // rust-bridge 反向通道（阶段 4）：Rust 实现系统代理/PAC，node 内部调用经此回调。
+    if let (Some(bp), Some(bt)) = (rust_bridge_port(), rust_bridge_token()) {
+        cmd.env("RUST_BRIDGE_PORT", bp.to_string())
+            .env("RUST_BRIDGE_TOKEN", bt);
+    }
+
+    let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             log::error!("Failed to start node backend: {}", e);

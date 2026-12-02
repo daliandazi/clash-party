@@ -21,6 +21,9 @@ pub enum TrayIconStatus {
 pub struct SysProxyConfig {
     pub enable: bool,
     pub host: Option<String>,
+    pub mode: Option<String>,
+    pub bypass: Option<Vec<String>>,
+    pub pac_script: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -61,6 +64,14 @@ pub struct AppConfig {
 impl AppConfig {
     pub fn language(&self) -> &str {
         self.language.as_deref().unwrap_or("zh-CN")
+    }
+
+    /// system proxy 模式：`auto`（PAC）或 `manual`，默认 `manual`（与 sysproxy.ts 一致）。
+    pub fn sys_proxy_mode(&self) -> &str {
+        match self.sys_proxy.mode.as_deref() {
+            Some("auto") => "auto",
+            _ => "manual",
+        }
     }
 
     pub fn env_type(&self) -> Vec<String> {
@@ -187,9 +198,13 @@ struct RawAppConfig {
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 struct RawSysProxy {
     enable: Option<bool>,
     host: Option<String>,
+    mode: Option<String>,
+    bypass: Option<Vec<String>>,
+    pac_script: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -206,6 +221,9 @@ impl From<RawAppConfig> for AppConfig {
             sys_proxy: SysProxyConfig {
                 enable: raw.sys_proxy.enable.unwrap_or(false),
                 host: raw.sys_proxy.host,
+                mode: raw.sys_proxy.mode,
+                bypass: raw.sys_proxy.bypass,
+                pac_script: raw.sys_proxy.pac_script,
             },
             env_type: raw.env_type,
             auto_close_connection: raw.auto_close_connection,
@@ -354,7 +372,7 @@ mod tests {
         write(
             &config,
             "language: en-US\n\
-             sysProxy:\n  enable: true\n  host: 127.0.0.1\n\
+             sysProxy:\n  enable: true\n  host: 127.0.0.1\n  mode: auto\n  bypass: [localhost, 127.0.0.1]\n  pacScript: 'function FindProxyForURL(){}'\n\
              envType: [bash, fish]\n\
              autoCloseConnection: false\n\
              proxyInTray: false\n\
@@ -365,11 +383,26 @@ mod tests {
         assert_eq!(cfg.language(), "en-US");
         assert!(cfg.sys_proxy.enable);
         assert_eq!(cfg.sys_proxy.host.as_deref(), Some("127.0.0.1"));
+        assert_eq!(cfg.sys_proxy_mode(), "auto");
+        assert_eq!(
+            cfg.sys_proxy.bypass.as_deref(),
+            Some(&["localhost".to_string(), "127.0.0.1".to_string()][..])
+        );
+        assert_eq!(
+            cfg.sys_proxy.pac_script.as_deref(),
+            Some("function FindProxyForURL(){}")
+        );
         assert_eq!(cfg.env_type(), vec!["bash", "fish"]);
         assert!(!cfg.auto_close_connection());
         assert!(!cfg.proxy_in_tray());
         assert_eq!(cfg.tray_proxy_group_style(), "submenu");
         assert!(!cfg.use_dock_icon());
+    }
+
+    #[test]
+    fn sys_proxy_mode_defaults_to_manual() {
+        let cfg = AppConfig::default();
+        assert_eq!(cfg.sys_proxy_mode(), "manual");
     }
 
     #[test]

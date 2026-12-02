@@ -148,4 +148,15 @@ describe('resolveRustRoute', () => {
       args: {}
     })
   })
+
+  it('maps phase 4a triggerSysProxy channel', () => {
+    expect(resolveRustRoute('triggerSysProxy', [true])).toEqual({
+      command: 'trigger_sys_proxy_checked',
+      args: { enable: true }
+    })
+    expect(resolveRustRoute('triggerSysProxy', [false])).toEqual({
+      command: 'trigger_sys_proxy_checked',
+      args: { enable: false }
+    })
+  })
 })

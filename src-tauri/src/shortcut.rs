@@ -148,9 +148,12 @@ async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
             let config = configured_shortcuts(app);
             let enable = !config.sys_proxy.enable;
             // 与 shortcut.ts 一致：先改系统代理，再改配置；成功才弹通知和发事件；最后刷新托盘。
-            let ok = node_client::invoke("triggerSysProxy", json!([enable]))
+            // 阶段 4a：系统代理切到 Rust 实现，配置写入仍走 node。
+            let data_dir = paths::data_dir(app).unwrap_or_default();
+            let sysproxy_ok = crate::sysproxy::trigger_sys_proxy(data_dir, enable, false, None)
                 .await
-                .is_ok()
+                .is_ok();
+            let ok = sysproxy_ok
                 && node_client::invoke(
                     "patchAppConfig",
                     json!([{ "sysProxy": { "enable": enable } }]),

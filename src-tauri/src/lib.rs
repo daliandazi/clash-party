@@ -7,9 +7,12 @@ mod fsutil;
 mod glass;
 mod i18n;
 mod node_client;
+mod pac;
 mod paths;
+mod rust_bridge;
 mod shortcut;
 mod sidecar;
+mod sysproxy;
 mod system;
 mod tray;
 
@@ -77,6 +80,7 @@ pub fn run() {
             floating::trigger_floating_window,
             floating::show_context_menu,
             floating::update_floating_window,
+            sysproxy::trigger_sys_proxy_checked,
         ])
         .on_window_event(|window, event| {
             // 与 Electron 版一致：关闭主窗口只是隐藏，托盘仍可唤回
@@ -96,9 +100,21 @@ pub fn run() {
                 glass::apply(&w);
             }
 
+            // 阶段 4a：启动 rust-bridge 反向通道，拿到端口/token 后再启动 node-backend。
             let app_for_sidecar = app_handle.clone();
+            let app_for_bridge = app_handle.clone();
             tauri::async_runtime::spawn(async move {
-                sidecar::start_node_backend(&app_for_sidecar).await;
+                match rust_bridge::start(app_for_bridge).await {
+                    Ok((port, token)) => {
+                        sidecar::set_rust_bridge(port, token);
+                        sidecar::start_node_backend(&app_for_sidecar).await;
+                    }
+                    Err(e) => {
+                        log::error!("Failed to start rust-bridge: {e}");
+                        // 仍继续启动 node（proxy 相关功能退化，但不阻碍其它流程）
+                        sidecar::start_node_backend(&app_for_sidecar).await;
+                    }
+                }
             });
 
             // 订阅 node 事件（影响托盘的 channel 重建菜单/刷新图标）。
@@ -130,9 +146,19 @@ pub fn run() {
     builder
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app, event| {
+        .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                // 让 node-backend 停内核、关系统代理，等价于 Electron lifecycle.ts 的 cleanupBeforeExit
+                // 阶段 4a：系统代理已由 Rust 接管，先关系统代理（force，helper 超时 750ms），
+                // 再让 node-backend 停内核，等价于 Electron lifecycle.ts 的 cleanupBeforeExit。
+                if let Ok(data_dir) = paths::data_dir(app) {
+                    tauri::async_runtime::block_on(async move {
+                        let _ = tokio::time::timeout(
+                            std::time::Duration::from_millis(1200),
+                            sysproxy::cleanup_on_exit(data_dir),
+                        )
+                        .await;
+                    });
+                }
                 sidecar::stop_node_backend(NODE_SHUTDOWN_TIMEOUT);
             }
         });
