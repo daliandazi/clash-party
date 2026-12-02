@@ -21,7 +21,7 @@ export const GroupsProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       errorRetryInterval: 200,
       errorRetryCount: 10,
       refreshInterval: 30000,
-      dedupingInterval: 5000,
+      dedupingInterval: 15000,
       keepPreviousData: true,
       revalidateOnFocus: false
     }

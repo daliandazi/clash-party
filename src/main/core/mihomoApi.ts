@@ -1,4 +1,5 @@
 import { createConnection } from 'net'
+import http from 'http'
 import axios, { AxiosInstance } from 'axios'
 import WebSocket from 'ws'
 import { app } from 'electron'
@@ -19,6 +20,8 @@ let currentIpcPath: string = ''
 
 const MAX_RETRY = 10
 const RECONNECT_INTERVAL_MS = 1000
+// 指数退避最大间隔（毫秒）
+const RECONNECT_MAX_INTERVAL_MS = 30000
 
 interface MihomoStreamState {
   ws: WebSocket | null
@@ -121,6 +124,9 @@ function scheduleStreamReconnect(
 ): void {
   if (!isCurrentStream(stream, generation) || stream.retry <= 0) return
 
+  // 指数退避：第 1 次 1s，第 2 次 2s，…最大 30s，避免连接风暴
+  const attempt = MAX_RETRY - stream.retry
+  const delay = Math.min(RECONNECT_INTERVAL_MS * Math.pow(2, attempt), RECONNECT_MAX_INTERVAL_MS)
   stream.retry--
   clearStreamReconnect(stream)
   stream.reconnectTimer = setTimeout(() => {
@@ -128,7 +134,7 @@ function scheduleStreamReconnect(
     if (isCurrentStream(stream, generation)) {
       void connect()
     }
-  }, RECONNECT_INTERVAL_MS)
+  }, delay)
 }
 
 function closeErroredStreamSocket(
@@ -164,6 +170,22 @@ function createMihomoWebSocket(endpoint: string): {
   }
 }
 
+// 测速参数短时缓存（500ms），避免 50 个并发测速请求各自调 getAppConfig()
+let _delayConfigCache: { url: string; timeout: number; ts: number } | null = null
+async function getDelayConfig(): Promise<{ url: string; timeout: number }> {
+  const now = Date.now()
+  if (_delayConfigCache && now - _delayConfigCache.ts < 500) {
+    return { url: _delayConfigCache.url, timeout: _delayConfigCache.timeout }
+  }
+  const { delayTestUrl, delayTestTimeout } = await getAppConfig()
+  _delayConfigCache = {
+    url: delayTestUrl || 'https://www.gstatic.com/generate_204',
+    timeout: delayTestTimeout || 5000,
+    ts: now
+  }
+  return { url: _delayConfigCache.url, timeout: _delayConfigCache.timeout }
+}
+
 export const getAxios = async (force: boolean = false): Promise<AxiosInstance> => {
   const dynamicIpcPath = getMihomoIpcPath()
 
@@ -177,7 +199,10 @@ export const getAxios = async (force: boolean = false): Promise<AxiosInstance> =
   axiosIns = axios.create({
     baseURL: `http://localhost`,
     socketPath: dynamicIpcPath,
-    timeout: 15000
+    timeout: 15000,
+    // 放大连接池上限，避免 50 个并发测速请求把 Unix socket 连接用满
+    // 导致切换节点等用户操作排队等待
+    httpAgent: new http.Agent({ keepAlive: true, maxSockets: 128, maxFreeSockets: 32 })
   })
 
   axiosIns.interceptors.response.use(
@@ -397,28 +422,26 @@ export const mihomoProxyDelay = async (
   url?: string,
   provider?: string
 ): Promise<IMihomoDelay> => {
-  const appConfig = await getAppConfig()
-  const { delayTestUrl, delayTestTimeout } = appConfig
+  const { url: testUrl, timeout } = await getDelayConfig()
   const instance = await getAxios()
   const path = provider
     ? `/providers/proxies/${encodeURIComponent(provider)}/${encodeURIComponent(proxy)}/healthcheck`
     : `/proxies/${encodeURIComponent(proxy)}/delay`
   return await instance.get(path, {
     params: {
-      url: delayTestUrl || url || 'https://www.gstatic.com/generate_204',
-      timeout: delayTestTimeout || 5000
+      url: url || testUrl,
+      timeout
     }
   })
 }
 
 export const mihomoGroupDelay = async (group: string, url?: string): Promise<IMihomoGroupDelay> => {
-  const appConfig = await getAppConfig()
-  const { delayTestUrl, delayTestTimeout } = appConfig
+  const { url: testUrl, timeout } = await getDelayConfig()
   const instance = await getAxios()
   return await instance.get(`/group/${encodeURIComponent(group)}/delay`, {
     params: {
-      url: delayTestUrl || url || 'https://www.gstatic.com/generate_204',
-      timeout: delayTestTimeout || 5000
+      url: url || testUrl,
+      timeout
     }
   })
 }

@@ -79,8 +79,11 @@ const ProxyItemBase: React.FC<Props> = (props) => {
       }`}
     >
       {/* 第一行：名字（左） + pin图标 + 延迟按钮（右），所有模式都有 */}
-      <div className="flex items-center gap-1 min-w-0">
-        <span title={proxy.name} className="flag-emoji flex-1 min-w-0 truncate text-medium">
+      <div className="flex items-start gap-1 min-w-0 w-full">
+        <span
+          title={proxy.name}
+          className="flag-emoji flex-1 min-w-0 line-clamp-2 text-xs leading-snug break-all"
+        >
           {proxy.name}
         </span>
         {fixed && (

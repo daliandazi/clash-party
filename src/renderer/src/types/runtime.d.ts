@@ -8,6 +8,7 @@ declare global {
         getCurrentWindow(): {
           startDragging(): Promise<void>
           toggleMaximize(): Promise<void>
+          setTheme(theme: 'light' | 'dark' | null): Promise<void>
         }
       }
     }

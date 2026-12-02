@@ -20,27 +20,27 @@
    布局度量（行高、间距、动效），避免在组件里散落硬编码 px。
    ═══════════════════════════════════════════════════════════════ */
 :root {
-  /* 间距阶梯（4px 基准） */
-  --sp-1: 2px;
-  --sp-2: 4px;
-  --sp-3: 6px;
-  --sp-4: 8px;
-  --sp-5: 10px;
-  --sp-6: 12px;
-  --sp-8: 16px;
+  /* 间距阶梯（4px 基准，保留 3px 给紧凑缝隙） */
+  --sp-1: 3px;
+  --sp-2: 5px;
+  --sp-3: 8px;
+  --sp-4: 12px;
+  --sp-5: 16px;
+  --sp-6: 20px;
+  --sp-8: 24px;
 
-  /* 控件与行高：macOS 侧边栏行 28px，紧凑列表行 36px */
-  --row-h-sider: 28px;
-  --row-h-compact: 36px;
-  --row-h-full: 48px;
+  /* 控件与行高：macOS 26 侧边栏行 32px，紧凑列表行 40px */
+  --row-h-sider: 32px;
+  --row-h-compact: 40px;
+  --row-h-full: 52px;
 
   /* 节点单元格。比设置行高一档：连续面板里行与行之间没有分隔线，
      只能靠行高本身撑出呼吸感，否则密排会糊成表格。 */
-  --row-h-node: 38px;
-  --row-h-node-full: 52px;
+  --row-h-node: 42px;
+  --row-h-node-full: 56px;
 
   /* 页面工具栏高度。内容区高度由它推导，避免两处魔法数字各写各的 */
-  --toolbar-h: 48px;
+  --toolbar-h: 52px;
 
   /* 动效：macOS 交互反馈在 120ms 量级 */
   --dur-fast: 120ms;
@@ -282,6 +282,41 @@ a {
   background-color: var(--sider-bg);
 }
 
+/* 系统 Liquid Glass 生效时：根节点和侧栏透出玻璃，内容区 .main 保留实色底保证可读 */
+html.liquid-glass,
+html.liquid-glass body,
+html.liquid-glass #root,
+html.liquid-glass .side {
+  background-color: transparent;
+}
+
+/* 浮动玻璃侧栏：面板四周内缩，面板外用大范围实色阴影盖住玻璃，面板内透出玻璃。
+   阴影是静态无模糊的，不像 backdrop-filter 那样逐帧重算 */
+html.liquid-glass .side {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: var(--sp-4);
+}
+
+html.liquid-glass .side::before {
+  content: '';
+  position: absolute;
+  inset: var(--sp-4);
+  z-index: -1;
+  border-radius: 12px;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px hsl(var(--heroui-foreground) / 0.08),
+    0 1px 4px rgb(0 0 0 / 0.08),
+    0 0 0 100vmax hsl(var(--heroui-background));
+}
+
+/* 面板间距已经把侧栏和内容区分开，不再需要分隔线 */
+html.liquid-glass .side-divider {
+  display: none;
+}
+
 /* 侧边栏分区：靠留白分组，不靠分隔线。顶部留白让首个分组与标题栏脱开 */
 .sider-section {
   padding: var(--sp-2) var(--sp-3);
@@ -503,7 +538,11 @@ a {
   font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.2;
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: hsl(var(--heroui-foreground));
 }
 

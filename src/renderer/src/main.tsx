@@ -10,6 +10,7 @@ import App from '@renderer/App'
 import BaseErrorBoundary from './components/base/base-error-boundary'
 import { openDevTools, quitApp } from './utils/ipc'
 import { applyDesktopBehavior } from './utils/desktop-behavior'
+import { initLiquidGlass } from './utils/liquid-glass'
 import { AppConfigProvider } from './hooks/use-app-config'
 import { ControledMihomoConfigProvider } from './hooks/use-controled-mihomo-config'
 import { OverrideConfigProvider } from './hooks/use-override-config'
@@ -23,6 +24,7 @@ import './i18n'
 let F12Count = 0
 
 applyDesktopBehavior()
+initLiquidGlass()
 
 if (!window.location.hash) {
   window.history.replaceState(null, '', '#/proxies')

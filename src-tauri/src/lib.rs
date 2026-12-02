@@ -1,5 +1,6 @@
 mod sidecar;
 mod commands;
+mod glass;
 mod tray;
 
 use tauri::Manager;
@@ -36,10 +37,15 @@ pub fn run() {
             commands::get_node_backend_port,
             commands::open_external,
             commands::open_path,
+            glass::liquid_glass_enabled,
         ])
         .setup(|app| {
             let app_handle = app.handle().clone();
             tray::setup_tray(&app_handle)?;
+
+            if let Some(w) = app.get_webview_window("main") {
+                glass::apply(&w);
+            }
 
             let app_for_sidecar = app_handle.clone();
             tauri::async_runtime::spawn(async move {

@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { DEFAULT_ENABLE_TRAFFIC_LOGGER } from '../../shared/appConfig'
 import { getSiderCardByPath } from './utils/sider'
 import { markInitialContentPartReady } from './utils/startup'
+import { syncWindowTheme } from './utils/liquid-glass'
 
 export { getDriver }
 
@@ -128,6 +129,7 @@ const App: React.FC = () => {
 
   useEffect(() => {
     setNativeTheme(appTheme)
+    syncWindowTheme(appTheme)
     setTheme(appTheme)
     setTitlebar()
   }, [appTheme, systemTheme, setTheme, setTitlebar])
@@ -237,6 +239,7 @@ const App: React.FC = () => {
         className={resizing ? 'bg-primary' : ''}
       />
       <div
+        className="side-divider"
         style={{
           width: '1px',
           flexShrink: 0,

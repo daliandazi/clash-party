@@ -53,6 +53,42 @@ export function registerHandlers(handlers: Record<string, AsyncFn | SyncFn>, isA
   }
 }
 
+// 用户交互类操作（切换节点、改配置）不应被测速请求阻塞
+// 把它们放到 setImmediate 之后、setTimeout 0 之前的微任务槽，
+// 效果上相当于"当前事件循环轮次结束后优先执行"
+const HIGH_PRIORITY_CHANNELS = new Set([
+  'mihomoChangeProxy',
+  'mihomoUnfixedProxy',
+  'patchMihomoConfig',
+  'patchControledMihomoConfig',
+  'triggerSysProxy',
+  'patchAppConfig'
+])
+
+// 测速并发限速：最多 8 个测速请求同时进 node-backend，避免把连接池打满
+// 高优先级操作不受此限速影响
+let _delaySlots = 8
+const _delayQueue: Array<() => void> = []
+
+function acquireDelaySlot(): Promise<void> {
+  if (_delaySlots > 0) {
+    _delaySlots--
+    return Promise.resolve()
+  }
+  return new Promise<void>((resolve) => _delayQueue.push(resolve))
+}
+
+function releaseDelaySlot(): void {
+  const next = _delayQueue.shift()
+  if (next) {
+    next()
+  } else {
+    _delaySlots++
+  }
+}
+
+const DELAY_CHANNELS = new Set(['mihomoProxyDelay', 'mihomoGroupDelay'])
+
 export async function startServer(
   port: number
 ): Promise<{ port: number; close: () => Promise<void> }> {
@@ -87,12 +123,29 @@ export async function startServer(
       return
     }
 
-    try {
-      const result = await handler(...args)
-      res.json({ result })
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e)
-      res.status(500).json({ invokeError: message })
+    // 高优先级操作（用户交互）不等待当前事件循环里积压的测速任务
+    const run = async (): Promise<void> => {
+      try {
+        const result = await handler(...args)
+        res.json({ result })
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e)
+        res.status(500).json({ invokeError: message })
+      }
+    }
+
+    if (DELAY_CHANNELS.has(channel)) {
+      // 测速请求走限速通道，最多 8 个并发
+      await acquireDelaySlot()
+      try {
+        await run()
+      } finally {
+        releaseDelaySlot()
+      }
+    } else if (HIGH_PRIORITY_CHANNELS.has(channel)) {
+      setImmediate(run)
+    } else {
+      await run()
     }
   })
 

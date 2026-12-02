@@ -6,25 +6,24 @@ import { heroui } from '@heroui/react'
  */
 export default heroui({
   layout: {
-    // macOS 字号阶梯：11 caption / 12 小控件 / 13 正文与常规控件 / 15 分区标题
+    // tiny=11px caption / small=12px 标签与小控件 / medium=13px 正文与常规控件 / large=15px 分区标题
     fontSize: {
-      tiny: '0.6875rem',
-      small: '0.75rem',
-      medium: '0.8125rem',
-      large: '0.9375rem'
+      tiny: '0.6875rem', // 11px
+      small: '0.75rem', // 12px
+      medium: '0.8125rem', // 13px
+      large: '0.9375rem' // 15px
     },
-    // macOS 行距偏紧，不用 1.5 倍那种网页节奏
     lineHeight: {
-      tiny: '0.875rem',
-      small: '1rem',
-      medium: '1.125rem',
-      large: '1.25rem'
+      tiny: '0.875rem', // 14px
+      small: '1rem', // 16px
+      medium: '1.125rem', // 18px
+      large: '1.25rem' // 20px
     },
-    // 5px 小控件 / 7px 输入框与分段控件 / 10px 卡片与弹层
+    // macOS 26 圆角比 26 前略大一档
     radius: {
-      small: '0.3125rem',
-      medium: '0.4375rem',
-      large: '0.625rem'
+      small: '0.5rem', // 8px
+      medium: '0.625rem', // 10px
+      large: '0.875rem' // 14px
     },
     // macOS 只用 hairline，默认的 2px medium 边框在 bordered 控件上过重
     borderWidth: {
