@@ -14,3 +14,21 @@ pub fn notify<R: Runtime, S: AsRef<str>>(app: &AppHandle<R>, channel: S) {
 pub fn notify_to<R: Runtime, S: AsRef<str>>(app: &AppHandle<R>, label: &str, channel: S) {
     let _ = app.emit_to(label, channel.as_ref(), ());
 }
+
+// ---------------------------------------------------------------------------
+// 全局 AppHandle（供需要 long-lived AppHandle 的后台任务用，如 mihomo 事件流）
+// ---------------------------------------------------------------------------
+
+static APP_HANDLE: std::sync::Mutex<Option<tauri::AppHandle>> = std::sync::Mutex::new(None);
+
+/// 记录全局 AppHandle（在 `lib.rs::run` 的 setup 里调用）。
+pub fn set_app_handle(app: &tauri::AppHandle) {
+    if let Ok(mut g) = APP_HANDLE.lock() {
+        *g = Some(app.clone());
+    }
+}
+
+/// 取全局 AppHandle；未设置时返回 None。
+pub fn latest_app_handle() -> Option<tauri::AppHandle> {
+    APP_HANDLE.lock().ok().and_then(|g| g.clone())
+}

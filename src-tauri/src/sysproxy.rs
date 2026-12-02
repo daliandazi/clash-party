@@ -644,9 +644,9 @@ pub async fn trigger_sys_proxy_checked<R: tauri::Runtime>(
     trigger_sys_proxy(data_dir, enable, false, None).await
 }
 
-/// 通过 node_client 调 `mihomoRuntimeConfig`（返回内核 `/configs`），取 `mixed-port`。
+/// 通过 Rust mihomo_api 取内核 `/configs`，取 `mixed-port`。
 async fn get_runtime_mixed_port() -> Result<Option<u16>, String> {
-    let value = crate::node_client::invoke("mihomoRuntimeConfig", json!([])).await?;
+    let value = crate::mihomo_api::get_mihomo_runtime_config().await?;
     Ok(value
         .get("mixed-port")
         .and_then(|v| v.as_u64())

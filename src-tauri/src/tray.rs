@@ -313,8 +313,8 @@ fn current_status<R: Runtime>(app: &AppHandle<R>) -> TrayIconStatus {
 // 菜单构建
 // ---------------------------------------------------------------------------
 
-async fn fetch_groups() -> Vec<Value> {
-    match node_client::invoke("mihomoGroups", json!([])).await {
+async fn fetch_groups<R: Runtime>(app: &AppHandle<R>) -> Vec<Value> {
+    match crate::mihomo_api::mihomo_groups(app, false).await {
         Ok(Value::Array(arr)) => arr,
         Ok(other) => {
             log::warn!("mihomoGroups returned non-array: {other}");
@@ -334,7 +334,7 @@ pub async fn build_menu<R: Runtime>(app: &AppHandle<R>) -> Option<Menu<R>> {
 
     // 先取代理分组（唯一 await），避免 `&dyn IsMenuItem` 跨 await 存活破坏 Send。
     let groups = if config.proxy_in_tray() && !cfg!(target_os = "linux") {
-        fetch_groups().await
+        fetch_groups(app).await
     } else {
         Vec::new()
     };
@@ -745,7 +745,7 @@ async fn open_directory<R: Runtime>(app: &AppHandle<R>, id: &str) {
 
 async fn switch_mode<R: Runtime>(app: &AppHandle<R>, mode: &str) {
     let _ = node_client::invoke("patchControledMihomoConfig", json!([{ "mode": mode }])).await;
-    let _ = node_client::invoke("patchMihomoConfig", json!([{ "mode": mode }])).await;
+    let _ = crate::mihomo_api::patch_mihomo_config(json!({ "mode": mode })).await;
     events::notify(app, "controledMihomoConfigUpdated");
     events::notify(app, "groupsUpdated");
     rebuild_tray_menu(app);
@@ -803,22 +803,22 @@ async fn toggle_tun<R: Runtime>(app: &AppHandle<R>, enable: bool) {
 }
 
 async fn switch_proxy<R: Runtime>(app: &AppHandle<R>, group: &str, proxy: &str) {
-    let _ = node_client::invoke("mihomoChangeProxy", json!([group, proxy])).await;
+    let _ = crate::mihomo_api::mihomo_change_proxy(group, proxy).await;
     let (config, _, _) = load_config(app);
     if config.auto_close_connection() {
-        let _ = node_client::invoke("mihomoCloseAllConnections", json!([])).await;
+        let _ = crate::mihomo_api::mihomo_close_all_connections().await;
     }
 }
 
 async fn delay_test<R: Runtime>(app: &AppHandle<R>, group: &str) {
     // tray.ts 传 group.testUrl；从 mihomoGroups 重新取该组的 testUrl。
-    let test_url = fetch_groups()
+    let test_url = fetch_groups(app)
         .await
         .iter()
         .find(|g| g.get("name").and_then(|n| n.as_str()) == Some(group))
         .and_then(|g| g.get("testUrl").and_then(|t| t.as_str()).map(String::from))
         .unwrap_or_default();
-    let _ = node_client::invoke("mihomoGroupDelay", json!([group, test_url])).await;
+    let _ = crate::mihomo_api::mihomo_group_delay(app, group, Some(test_url)).await;
     events::notify(app, "groupsUpdated");
 }
 
@@ -924,6 +924,20 @@ fn build_tooltip(config: &AppConfig, mihomo: app_config::MihomoConfig, custom: b
         out.push_str(&l);
     }
     out
+}
+
+/// mihomo traffic 流更新托盘 tooltip（非 Linux），与 TS `mihomoTraffic` 的 tray.setToolTip 一致。
+pub fn set_traffic_tooltip<R: Runtime>(app: &AppHandle<R>, up: f64, down: f64) {
+    if cfg!(target_os = "linux") {
+        return;
+    }
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let up_s = crate::mihomo_api::calc_traffic(up);
+    let down_s = crate::mihomo_api::calc_traffic(down);
+    let tooltip = format!("↑{up_s:>9}/s\n↓{down_s:>9}/s");
+    let _ = tray.set_tooltip(Some(tooltip));
 }
 
 // ---------------------------------------------------------------------------

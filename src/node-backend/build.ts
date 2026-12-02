@@ -54,10 +54,52 @@ await build({
           return undefined
         })
 
+        // L1：配置层已迁到 Rust，Node 内部对 config 的调用重定向到 rust-bridge shim
+        const configShims: Array<[RegExp, string]> = [
+          [/config\/app$/, 'config-app-shim.ts'],
+          [/config\/controledMihomo$/, 'config-controled-mihomo-shim.ts'],
+          [/config\/profile$/, 'config-profile-shim.ts'],
+          [/config\/override$/, 'config-override-shim.ts'],
+          [/config\/plugin$/, 'config-plugin-shim.ts'],
+          [/config$/, 'config-shim.ts']
+        ]
+        for (const [pattern, shim] of configShims) {
+          build.onResolve({ filter: pattern }, (args) => {
+            // 仅拦截 src/main 内的调用方；node-backend 内 shim 自身导入原始实现时不重定向
+            if (args.resolveDir.startsWith(mainDir)) {
+              return { path: resolve(shimDir, shim) }
+            }
+            return undefined
+          })
+        }
+
         // 阶段 4a：系统代理 / PAC 已迁到 Rust，Node 内部调用重定向到 rust-bridge shim
         build.onResolve({ filter: /sys\/sysproxy$/ }, (args) => {
           if (args.resolveDir.startsWith(mainDir)) {
             return { path: resolve(shimDir, 'sysproxy-shim.ts') }
+          }
+          return undefined
+        })
+
+        // L1 part B：mihomo 内核 API / 事件流已迁到 Rust，Node 内部调用重定向到 shim
+        build.onResolve({ filter: /core\/mihomoApi$/ }, (args) => {
+          if (args.resolveDir.startsWith(mainDir)) {
+            return { path: resolve(shimDir, 'mihomo-api-shim.ts') }
+          }
+          return undefined
+        })
+
+        // L1 part C：profile 生成（factory）与 smart override 已迁到 Rust
+        build.onResolve({ filter: /core\/factory$/ }, (args) => {
+          if (args.resolveDir.startsWith(mainDir)) {
+            return { path: resolve(shimDir, 'factory-shim.ts') }
+          }
+          return undefined
+        })
+
+        build.onResolve({ filter: /config\/smartOverride$/ }, (args) => {
+          if (args.resolveDir.startsWith(mainDir)) {
+            return { path: resolve(shimDir, 'smart-override-shim.ts') }
           }
           return undefined
         })

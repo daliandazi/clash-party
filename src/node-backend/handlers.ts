@@ -6,57 +6,12 @@ import {
   restartAutoProxySwitch,
   runAutoProxySwitchCheck
 } from '../main/core/autoProxySwitch'
-import {
-  mihomoChangeProxy,
-  mihomoCloseAllConnections,
-  mihomoCloseConnection,
-  mihomoGroupDelay,
-  mihomoGroups,
-  mihomoProxies,
-  mihomoProxyDelay,
-  mihomoProxyProviders,
-  mihomoRuleProviders,
-  mihomoRules,
-  mihomoUnfixedProxy,
-  mihomoUpdateProxyProviders,
-  mihomoUpdateRuleProviders,
-  mihomoUpgrade,
-  mihomoUpgradeGeo,
-  mihomoUpgradeUI,
-  mihomoHotReloadConfig,
-  mihomoVersion,
-  patchMihomoConfig,
-  mihomoSmartGroupWeights,
-  mihomoSmartFlushCache,
-  mihomoRulesDisable,
-  getMihomoRuntimeConfig
-} from '../main/core/mihomoApi'
 import { checkAutoRun, disableAutoRun, enableAutoRun } from '../main/sys/autoRun'
-import {
-  getAppConfig,
-  patchAppConfig,
-  getControledMihomoConfig,
-  patchControledMihomoConfig,
-  getProfileConfig,
-  getCurrentProfileItem,
-  getProfileItem,
-  addProfileItem,
-  removeProfileItem,
-  changeCurrentProfile,
-  setProfileStr,
-  updateProfileItem,
-  setProfileConfig,
-  getOverrideConfig,
-  setOverrideConfig,
-  getOverrideItem,
-  addOverrideItem,
-  removeOverrideItem,
-  updateOverrideItem,
-  convertMrsRuleset
-} from '../main/config'
+import { getOverrideItem } from '../main/config'
 import {
   quitWithoutCore,
   restartCore,
+  hasCoreProcess,
   checkTunPermissions,
   grantTunPermissions,
   manualGrantCorePermition,
@@ -70,7 +25,6 @@ import {
 } from '../main/core/manager'
 import { checkUpdate, downloadAndInstallUpdate } from '../main/resolve/autoUpdater'
 import { openUWPTool, resetAppConfig, setNativeTheme, setupFirewall } from '../main/sys/misc'
-import { getRuntimeConfig, getRuntimeConfigStr } from '../main/core/factory'
 import {
   listWebdavBackups,
   webdavBackup,
@@ -81,7 +35,12 @@ import {
   reinitScheduler
 } from '../main/resolve/backup'
 import { applyTheme, fetchThemes, importThemes, resolveThemes } from '../main/resolve/theme'
-import { exportGistAgeSecretKey, generateGistAgeKeyPair, getGistUrl } from '../main/resolve/gistApi'
+import {
+  exportGistAgeSecretKey,
+  generateGistAgeKeyPair,
+  getGistUrl,
+  scheduleRuntimeConfigUpload
+} from '../main/resolve/gistApi'
 import { startMonitor } from '../main/resolve/trafficMonitor'
 import { addProfileUpdater, removeProfileUpdater } from '../main/core/profileUpdater'
 import {
@@ -92,7 +51,6 @@ import {
   updatePluginProfile,
   patchPluginItem
 } from '../main/resolve/plugin'
-import { getPluginConfig } from '../main/config/plugin'
 import { getImageDataURL } from '../main/utils/image'
 import { get as httpGet } from '../main/utils/chromeRequest'
 import { getIconDataURL } from '../main/utils/icon'
@@ -151,68 +109,19 @@ async function clearMihomoVersionCache(): Promise<void> {
   clearVersionCache('MetaCubeX', 'mihomo')
 }
 
-// 返回内核运行时 `/configs`（含 mixed-port 等实际绑定状态）。供 Rust `trigger_sys_proxy_checked`
-// 开启系统代理前确认内核确实在 mixed-port 监听（对应 manager.ts 的 getMihomoRuntimeConfig）。
-async function mihomoRuntimeConfig(): Promise<unknown> {
-  return await getMihomoRuntimeConfig()
-}
-
 export const asyncHandlers: Record<string, AsyncFn> = {
-  mihomoVersion,
-  mihomoCloseConnection,
-  mihomoCloseAllConnections,
-  mihomoRules,
-  mihomoRulesDisable,
-  mihomoProxies,
-  mihomoGroups,
-  mihomoProxyProviders,
-  mihomoUpdateProxyProviders,
-  mihomoRuleProviders,
-  mihomoUpdateRuleProviders,
-  mihomoChangeProxy,
-  mihomoUnfixedProxy,
-  mihomoUpgradeGeo,
-  mihomoUpgrade,
-  mihomoUpgradeUI,
-  mihomoProxyDelay,
-  mihomoGroupDelay,
-  patchMihomoConfig,
-  mihomoSmartGroupWeights,
-  mihomoSmartFlushCache,
   getAutoProxySwitchState: async () => getAutoProxySwitchState(),
   restartAutoProxySwitch,
   runAutoProxySwitchCheck,
   checkAutoRun,
   enableAutoRun,
   disableAutoRun,
-  getAppConfig,
-  patchAppConfig,
-  getControledMihomoConfig,
-  patchControledMihomoConfig,
-  getProfileConfig,
-  setProfileConfig,
-  getCurrentProfileItem,
-  getProfileItem,
-  setProfileStr,
-  addProfileItem,
-  removeProfileItem,
-  updateProfileItem,
-  changeCurrentProfile,
   addProfileUpdater,
   removeProfileUpdater,
-  getOverrideConfig,
-  setOverrideConfig,
-  getOverrideItem,
-  addOverrideItem,
-  removeOverrideItem,
-  updateOverrideItem,
-  convertMrsRuleset,
-  getRuntimeConfig,
-  getRuntimeConfigStr,
+  scheduleRuntimeConfigUpload,
   getSmartOverrideContent,
-  mihomoRuntimeConfig,
   restartCore,
-  mihomoHotReloadConfig,
+  hasCoreProcess: async () => hasCoreProcess(),
   startMonitor,
   quitWithoutCore,
   checkTunPermissions,
@@ -243,7 +152,6 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   fetchThemes,
   importThemes,
   applyTheme,
-  getPluginConfig,
   previewPlugin,
   installPlugin,
   loginPlugin,

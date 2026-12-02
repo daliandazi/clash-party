@@ -34,6 +34,7 @@ serde_yaml_ng = "0.10"
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 tokio-tungstenite = "0.28"
+http = "1"
 futures-util = "0.3"
 # reqwest 经 updater 插件启用了 rustls-no-provider，需要显式安装 crypto provider
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
@@ -44,6 +45,9 @@ base64 = "0.23"
 if-addrs = "0.15"
 sysproxy = "0.3"
 getrandom = "0.2"
+# JS 覆写脚本（factory）与 age 解密（override/profile 的 age 加密内容）
+rquickjs = { version = "0.15", features = ["futures"] }
+age = { version = "0.13", features = ["armor"] }
 
 tempfile = "3"
 

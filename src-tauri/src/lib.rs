@@ -1,11 +1,18 @@
+#![recursion_limit = "512"]
+
+mod age;
 mod app_config;
 mod commands;
+mod config;
 mod events;
+mod factory;
 mod files;
 mod floating;
 mod fsutil;
 mod glass;
 mod i18n;
+mod merge;
+mod mihomo_api;
 mod node_client;
 mod pac;
 mod paths;
@@ -14,7 +21,9 @@ mod shortcut;
 mod sidecar;
 mod sysproxy;
 mod system;
+mod template;
 mod tray;
+mod yaml;
 
 use std::time::Duration;
 
@@ -81,6 +90,66 @@ pub fn run() {
             floating::show_context_menu,
             floating::update_floating_window,
             sysproxy::trigger_sys_proxy_checked,
+            config::app::get_app_config,
+            config::app::patch_app_config,
+            config::mihomo::get_controled_mihomo_config,
+            config::mihomo::patch_controled_mihomo_config,
+            config::mihomo::set_controled_mihomo_ports,
+            config::profile::get_profile_config,
+            config::profile::set_profile_config,
+            config::profile::get_profile_item,
+            config::profile::get_current_profile_item,
+            config::profile::update_profile_item,
+            config::profile::remove_profile_item,
+            config::overrides::get_override_config,
+            config::overrides::set_override_config,
+            config::overrides::get_override_item,
+            config::overrides::add_override_item,
+            config::overrides::remove_override_item,
+            config::overrides::update_override_item,
+            config::plugin::get_plugin_config,
+            config::plugin::get_plugin_item,
+            config::plugin::add_plugin_item,
+            config::plugin::update_plugin_item,
+            config::plugin::patch_plugin_item,
+            config::plugin::remove_plugin_item,
+            config::profile::add_profile_item,
+            config::profile::set_profile_str,
+            config::profile::change_current_profile,
+            config::profile::create_profile,
+            config::profile::convert_mrs_ruleset,
+            config::profile::upsert_plugin_profile,
+            config::profile::remove_plugin_profile_content,
+            config::overrides::create_override,
+            mihomo_api::mihomo_version_cmd,
+            mihomo_api::get_mihomo_runtime_config_cmd,
+            mihomo_api::patch_mihomo_config_cmd,
+            mihomo_api::mihomo_close_connection_cmd,
+            mihomo_api::mihomo_close_all_connections_cmd,
+            mihomo_api::mihomo_rules_cmd,
+            mihomo_api::mihomo_rules_disable_cmd,
+            mihomo_api::mihomo_proxies_cmd,
+            mihomo_api::mihomo_groups_cmd,
+            mihomo_api::mihomo_proxy_providers_cmd,
+            mihomo_api::mihomo_update_proxy_providers_cmd,
+            mihomo_api::mihomo_rule_providers_cmd,
+            mihomo_api::mihomo_update_rule_providers_cmd,
+            mihomo_api::mihomo_change_proxy_cmd,
+            mihomo_api::mihomo_unfixed_proxy_cmd,
+            mihomo_api::mihomo_upgrade_geo_cmd,
+            mihomo_api::mihomo_proxy_delay_cmd,
+            mihomo_api::mihomo_group_delay_cmd,
+            mihomo_api::mihomo_upgrade_cmd,
+            mihomo_api::mihomo_upgrade_ui_cmd,
+            mihomo_api::mihomo_hot_reload_config_cmd,
+            mihomo_api::mihomo_smart_group_weights_cmd,
+            mihomo_api::mihomo_smart_flush_cache_cmd,
+            mihomo_api::sys_proxy_status_cmd,
+            mihomo_api::tun_status_cmd,
+            mihomo_api::get_tray_icon_status_cmd,
+            factory::generate_profile,
+            factory::get_runtime_config_cmd,
+            factory::get_runtime_config_str_cmd,
         ])
         .on_window_event(|window, event| {
             // 与 Electron 版一致：关闭主窗口只是隐藏，托盘仍可唤回
@@ -94,6 +163,7 @@ pub fn run() {
         })
         .setup(|app| {
             let app_handle = app.handle().clone();
+            events::set_app_handle(&app_handle);
             tray::setup_tray(&app_handle)?;
 
             if let Some(w) = app.get_webview_window("main") {

@@ -58,7 +58,85 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   showFloatingWindow: { command: 'show_floating_window', args: noArgs },
   closeFloatingWindow: { command: 'close_floating_window', args: noArgs },
   showContextMenu: { command: 'show_context_menu', args: noArgs },
-  triggerSysProxy: { command: 'trigger_sys_proxy_checked', args: ([enable]) => ({ enable }) }
+  triggerSysProxy: { command: 'trigger_sys_proxy_checked', args: ([enable]) => ({ enable }) },
+  getAppConfig: { command: 'get_app_config', args: ([force]) => ({ force }) },
+  patchAppConfig: { command: 'patch_app_config', args: ([patch]) => ({ patch }) },
+  getControledMihomoConfig: {
+    command: 'get_controled_mihomo_config',
+    args: ([force]) => ({ force })
+  },
+  patchControledMihomoConfig: {
+    command: 'patch_controled_mihomo_config',
+    args: ([patch]) => ({ patch })
+  },
+  getProfileConfig: { command: 'get_profile_config', args: ([force]) => ({ force }) },
+  setProfileConfig: { command: 'set_profile_config', args: ([config]) => ({ config }) },
+  getProfileItem: { command: 'get_profile_item', args: ([id]) => ({ id }) },
+  getCurrentProfileItem: { command: 'get_current_profile_item', args: noArgs },
+  updateProfileItem: { command: 'update_profile_item', args: ([item]) => ({ item }) },
+  removeProfileItem: { command: 'remove_profile_item', args: ([id]) => ({ id }) },
+  setProfileStr: { command: 'set_profile_str', args: ([id, str]) => ({ id, str }) },
+  addProfileItem: { command: 'add_profile_item', args: ([item]) => ({ item }) },
+  changeCurrentProfile: { command: 'change_current_profile', args: ([id]) => ({ id }) },
+  convertMrsRuleset: {
+    command: 'convert_mrs_ruleset',
+    args: ([filePath, behavior]) => ({ filePath, behavior })
+  },
+  getOverrideConfig: { command: 'get_override_config', args: ([force]) => ({ force }) },
+  setOverrideConfig: { command: 'set_override_config', args: ([config]) => ({ config }) },
+  getOverrideItem: { command: 'get_override_item', args: ([id]) => ({ id }) },
+  addOverrideItem: { command: 'add_override_item', args: ([item]) => ({ item }) },
+  removeOverrideItem: { command: 'remove_override_item', args: ([id]) => ({ id }) },
+  updateOverrideItem: { command: 'update_override_item', args: ([item]) => ({ item }) },
+  getPluginConfig: { command: 'get_plugin_config', args: ([force]) => ({ force }) },
+  mihomoVersion: { command: 'mihomo_version_cmd', args: noArgs },
+  mihomoCloseConnection: { command: 'mihomo_close_connection_cmd', args: ([id]) => ({ id }) },
+  mihomoCloseAllConnections: { command: 'mihomo_close_all_connections_cmd', args: noArgs },
+  mihomoRules: { command: 'mihomo_rules_cmd', args: noArgs },
+  mihomoRulesDisable: { command: 'mihomo_rules_disable_cmd', args: ([rules]) => ({ rules }) },
+  mihomoProxies: { command: 'mihomo_proxies_cmd', args: noArgs },
+  mihomoGroups: {
+    command: 'mihomo_groups_cmd',
+    args: ([includeHidden]) => ({ includeHidden })
+  },
+  mihomoProxyProviders: { command: 'mihomo_proxy_providers_cmd', args: noArgs },
+  mihomoUpdateProxyProviders: {
+    command: 'mihomo_update_proxy_providers_cmd',
+    args: ([name]) => ({ name })
+  },
+  mihomoRuleProviders: { command: 'mihomo_rule_providers_cmd', args: noArgs },
+  mihomoUpdateRuleProviders: {
+    command: 'mihomo_update_rule_providers_cmd',
+    args: ([name]) => ({ name })
+  },
+  mihomoChangeProxy: {
+    command: 'mihomo_change_proxy_cmd',
+    args: ([group, proxy]) => ({ group, proxy })
+  },
+  mihomoUnfixedProxy: { command: 'mihomo_unfixed_proxy_cmd', args: ([group]) => ({ group }) },
+  mihomoUpgradeGeo: { command: 'mihomo_upgrade_geo_cmd', args: noArgs },
+  mihomoUpgrade: { command: 'mihomo_upgrade_cmd', args: noArgs },
+  mihomoUpgradeUI: { command: 'mihomo_upgrade_ui_cmd', args: noArgs },
+  mihomoProxyDelay: {
+    command: 'mihomo_proxy_delay_cmd',
+    args: ([proxy, url, provider]) => ({ proxy, url, provider })
+  },
+  mihomoGroupDelay: {
+    command: 'mihomo_group_delay_cmd',
+    args: ([group, url]) => ({ group, url })
+  },
+  patchMihomoConfig: { command: 'patch_mihomo_config_cmd', args: ([patch]) => ({ patch }) },
+  mihomoSmartGroupWeights: {
+    command: 'mihomo_smart_group_weights_cmd',
+    args: ([groupName]) => ({ groupName })
+  },
+  mihomoSmartFlushCache: {
+    command: 'mihomo_smart_flush_cache_cmd',
+    args: ([configName]) => ({ configName })
+  },
+  mihomoHotReloadConfig: { command: 'mihomo_hot_reload_config_cmd', args: noArgs },
+  getRuntimeConfig: { command: 'get_runtime_config_cmd', args: noArgs },
+  getRuntimeConfigStr: { command: 'get_runtime_config_str_cmd', args: noArgs }
 }
 
 export function resolveRustRoute(channel: string, args: unknown[]): RustRoute | null {

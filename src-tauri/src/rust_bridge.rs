@@ -213,7 +213,7 @@ async fn respond(
 
 /// 分发给具体 Rust 实现。
 async fn dispatch<R: Runtime>(
-    _app: &AppHandle<R>,
+    app: &AppHandle<R>,
     command: &str,
     args: Value,
 ) -> Result<Value, String> {
@@ -231,17 +231,353 @@ async fn dispatch<R: Runtime>(
                 .get(2)
                 .and_then(|a| a.as_u64())
                 .map(std::time::Duration::from_millis);
-            let data_dir = crate::paths::data_dir(_app)?;
+            let data_dir = crate::paths::data_dir(app)?;
             crate::sysproxy::trigger_sys_proxy(data_dir, enable, force, helper_timeout).await?;
             Ok(Value::Null)
         }
         "start_pac_server" => {
-            let data_dir = crate::paths::data_dir(_app)?;
+            let data_dir = crate::paths::data_dir(app)?;
             crate::pac::start(&data_dir).await?;
             Ok(Value::Null)
         }
         "stop_pac_server" => {
             crate::pac::stop();
+            Ok(Value::Null)
+        }
+        // ---- L1 配置层 ----
+        "get_app_config" => {
+            let force = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            crate::config::app::get_app_config_impl(app, force).await
+        }
+        "patch_app_config" => {
+            let patch = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::app::patch_app_config_impl(app, patch).await?;
+            Ok(Value::Null)
+        }
+        "get_controled_mihomo_config" => {
+            let force = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            crate::config::mihomo::get_controled_mihomo_config_impl(app, force).await
+        }
+        "patch_controled_mihomo_config" => {
+            let patch = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::mihomo::patch_controled_mihomo_config_impl(app, patch).await?;
+            Ok(Value::Null)
+        }
+        "set_controled_mihomo_ports" => {
+            let ports = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::mihomo::set_controled_mihomo_ports_impl(app, ports).await?;
+            Ok(Value::Null)
+        }
+        "get_profile_config" => {
+            let force = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            crate::config::profile::get_profile_config_impl(app, force).await
+        }
+        "set_profile_config" => {
+            let config = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::profile::set_profile_config_impl(app, config).await?;
+            Ok(Value::Null)
+        }
+        "get_profile_item" => {
+            let id = args.first().and_then(|a| a.as_str()).map(|s| s.to_string());
+            crate::config::profile::get_profile_item_impl(app, id).await
+        }
+        "get_current_profile_item" => {
+            crate::config::profile::get_current_profile_item_impl(app).await
+        }
+        "update_profile_item" => {
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::profile::update_profile_item_impl(app, item).await?;
+            Ok(Value::Null)
+        }
+        "remove_profile_item" => {
+            let id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "profile id missing".to_string())?
+                .to_string();
+            crate::config::profile::remove_profile_item_impl(app, id).await?;
+            Ok(Value::Null)
+        }
+        // ---- L1 part D：远程订阅 / changeCurrentProfile / convertMrsRuleset / 插件 profile ----
+        "create_profile" => {
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::profile::create_profile_impl(app, item).await
+        }
+        "add_profile_item" => {
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::profile::add_profile_item_impl(app, item).await?;
+            Ok(Value::Null)
+        }
+        "set_profile_str" => {
+            let id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "profile id missing".to_string())?
+                .to_string();
+            let content = args
+                .get(1)
+                .and_then(|a| a.as_str())
+                .unwrap_or("")
+                .to_string();
+            crate::config::profile::set_profile_str_impl(app, id, content).await?;
+            Ok(Value::Null)
+        }
+        "change_current_profile" => {
+            let id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "profile id missing".to_string())?
+                .to_string();
+            crate::config::profile::change_current_profile_impl(app, id).await?;
+            Ok(Value::Null)
+        }
+        "convert_mrs_ruleset" => {
+            let file_path = args
+                .first()
+                .and_then(|a| a.as_str())
+                .unwrap_or("")
+                .to_string();
+            let behavior = args
+                .get(1)
+                .and_then(|a| a.as_str())
+                .unwrap_or("")
+                .to_string();
+            Ok(Value::String(
+                crate::config::profile::convert_mrs_ruleset_impl(app, file_path, behavior).await?,
+            ))
+        }
+        "upsert_plugin_profile" => {
+            let meta = args.first().cloned().unwrap_or(Value::Null);
+            let content = args
+                .get(1)
+                .and_then(|a| a.as_str())
+                .unwrap_or("")
+                .to_string();
+            crate::config::profile::upsert_plugin_profile_impl(app, meta, content).await?;
+            Ok(Value::Null)
+        }
+        "remove_plugin_profile_content" => {
+            let profile_id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "profile id missing".to_string())?
+                .to_string();
+            crate::config::profile::remove_plugin_profile_content_impl(app, profile_id).await?;
+            Ok(Value::Null)
+        }
+        "create_override" => {
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::overrides::create_override_impl(app, item).await
+        }
+        "get_override_config" => {
+            let force = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            crate::config::overrides::get_override_config_impl(app, force).await
+        }
+        "set_override_config" => {
+            let config = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::overrides::set_override_config_impl(app, config).await?;
+            Ok(Value::Null)
+        }
+        "get_override_item" => {
+            let id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "override id missing".to_string())?
+                .to_string();
+            crate::config::overrides::get_override_item_impl(app, id)
+                .await
+                .map(|v| v.unwrap_or(Value::Null))
+        }
+        "update_override_item" => {
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::overrides::update_override_item_impl(app, item).await?;
+            Ok(Value::Null)
+        }
+        "add_override_item" => {
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::overrides::add_override_item_impl(app, item).await?;
+            Ok(Value::Null)
+        }
+        "remove_override_item" => {
+            let id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "override id missing".to_string())?
+                .to_string();
+            crate::config::overrides::remove_override_item_impl(app, id).await?;
+            Ok(Value::Null)
+        }
+        "get_plugin_config" => {
+            let force = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            crate::config::plugin::get_plugin_config_impl(app, force).await
+        }
+        "get_plugin_item" => {
+            let id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "plugin id missing".to_string())?
+                .to_string();
+            crate::config::plugin::get_plugin_item_impl(app, id)
+                .await
+                .map(|v| v.unwrap_or(Value::Null))
+        }
+        "add_plugin_item" => {
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::plugin::add_plugin_item_impl(app, item).await?;
+            Ok(Value::Null)
+        }
+        "update_plugin_item" => {
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            crate::config::plugin::update_plugin_item_impl(app, item).await?;
+            Ok(Value::Null)
+        }
+        "patch_plugin_item" => {
+            let id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "plugin id missing".to_string())?
+                .to_string();
+            let patch = args.get(1).cloned().unwrap_or(Value::Null);
+            crate::config::plugin::patch_plugin_item_impl(app, id, patch).await?;
+            Ok(Value::Null)
+        }
+        "remove_plugin_item" => {
+            let id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "plugin id missing".to_string())?
+                .to_string();
+            crate::config::plugin::remove_plugin_item_impl(app, id).await?;
+            Ok(Value::Null)
+        }
+        // ---- L1 part C：factory 与 smart override ----
+        "generate_profile" => {
+            let pending = args.first().cloned().unwrap_or(Value::Null);
+            let options = args.get(1).cloned().unwrap_or(Value::Null);
+            let opts = crate::factory::parse_options(options);
+            crate::factory::generate_profile_impl(app, Some(pending), opts)
+                .await
+                .map(|id| id.map(Value::String).unwrap_or(Value::Null))
+        }
+        "get_runtime_config" => Ok(crate::factory::get_runtime_config()),
+        "get_runtime_config_str" => Ok(Value::String(crate::factory::get_runtime_config_str())),
+        "create_smart_override" => {
+            crate::config::smart_override::create_smart_override_impl(app).await?;
+            Ok(Value::Null)
+        }
+        "remove_smart_override" => {
+            crate::config::smart_override::remove_smart_override_impl(app).await?;
+            Ok(Value::Null)
+        }
+        "manage_smart_override" => {
+            crate::config::smart_override::manage_smart_override_impl(app).await?;
+            Ok(Value::Null)
+        }
+        "is_smart_override_exists" => Ok(Value::Bool(
+            crate::config::smart_override::is_smart_override_exists_impl(app).await?,
+        )),
+        // ---- L1 part B：mihomo API 与事件流 ----
+        "mihomo_version" => crate::mihomo_api::mihomo_version().await,
+        "get_mihomo_runtime_config" => crate::mihomo_api::get_mihomo_runtime_config().await,
+        "patch_mihomo_config" => {
+            let patch = args.first().cloned().unwrap_or(Value::Null);
+            crate::mihomo_api::patch_mihomo_config(patch).await?;
+            Ok(Value::Null)
+        }
+        "mihomo_close_connection" => {
+            let id = args.first().and_then(|a| a.as_str()).unwrap_or("");
+            crate::mihomo_api::mihomo_close_connection(id).await
+        }
+        "mihomo_close_all_connections" => crate::mihomo_api::mihomo_close_all_connections().await,
+        "mihomo_rules" => crate::mihomo_api::mihomo_rules().await,
+        "mihomo_rules_disable" => {
+            let rules = args.first().cloned().unwrap_or(Value::Null);
+            crate::mihomo_api::mihomo_rules_disable(rules).await
+        }
+        "mihomo_proxies" => crate::mihomo_api::mihomo_proxies().await,
+        "mihomo_groups" => {
+            let include_hidden = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            crate::mihomo_api::mihomo_groups(app, include_hidden).await
+        }
+        "mihomo_proxy_providers" => crate::mihomo_api::mihomo_proxy_providers().await,
+        "mihomo_update_proxy_providers" => {
+            let name = args.first().and_then(|a| a.as_str()).unwrap_or("");
+            crate::mihomo_api::mihomo_update_proxy_providers(name).await
+        }
+        "mihomo_rule_providers" => crate::mihomo_api::mihomo_rule_providers().await,
+        "mihomo_update_rule_providers" => {
+            let name = args.first().and_then(|a| a.as_str()).unwrap_or("");
+            crate::mihomo_api::mihomo_update_rule_providers(name).await
+        }
+        "mihomo_change_proxy" => {
+            let group = args.first().and_then(|a| a.as_str()).unwrap_or("");
+            let proxy = args.get(1).and_then(|a| a.as_str()).unwrap_or("");
+            crate::mihomo_api::mihomo_change_proxy(group, proxy).await
+        }
+        "mihomo_unfixed_proxy" => {
+            let group = args.first().and_then(|a| a.as_str()).unwrap_or("");
+            crate::mihomo_api::mihomo_unfixed_proxy(group).await
+        }
+        "mihomo_upgrade_geo" => crate::mihomo_api::mihomo_upgrade_geo().await,
+        "mihomo_proxy_delay" => {
+            let proxy = args.first().and_then(|a| a.as_str()).unwrap_or("");
+            let url = args.get(1).and_then(|a| a.as_str()).map(|s| s.to_string());
+            let provider = args.get(2).and_then(|a| a.as_str()).map(|s| s.to_string());
+            crate::mihomo_api::mihomo_proxy_delay(app, proxy, url, provider).await
+        }
+        "mihomo_group_delay" => {
+            let group = args.first().and_then(|a| a.as_str()).unwrap_or("");
+            let url = args.get(1).and_then(|a| a.as_str()).map(|s| s.to_string());
+            crate::mihomo_api::mihomo_group_delay(app, group, url).await
+        }
+        "mihomo_upgrade" => crate::mihomo_api::mihomo_upgrade().await,
+        "mihomo_upgrade_ui" => crate::mihomo_api::mihomo_upgrade_ui().await,
+        "mihomo_hot_reload_config" => {
+            crate::mihomo_api::mihomo_hot_reload_config(app).await?;
+            Ok(Value::Null)
+        }
+        "mihomo_smart_group_weights" => {
+            let group = args.first().and_then(|a| a.as_str()).unwrap_or("");
+            crate::mihomo_api::mihomo_smart_group_weights(group).await
+        }
+        "mihomo_smart_flush_cache" => {
+            let config_name = args.first().and_then(|a| a.as_str()).map(|s| s.to_string());
+            crate::mihomo_api::mihomo_smart_flush_cache(config_name).await
+        }
+        "mihomo_http" => crate::mihomo_api::bridge_http_request(args.to_vec()).await,
+        "sys_proxy_status" => Ok(Value::Bool(crate::mihomo_api::sys_proxy_status(app).await?)),
+        "tun_status" => Ok(Value::Bool(crate::mihomo_api::tun_status(app).await?)),
+        "get_tray_icon_status" => crate::mihomo_api::get_tray_icon_status(app).await,
+        "start_mihomo_traffic" => {
+            crate::mihomo_api::start_stream(crate::mihomo_api::StreamKind::Traffic).await;
+            Ok(Value::Null)
+        }
+        "stop_mihomo_traffic" => {
+            crate::mihomo_api::stop(crate::mihomo_api::StreamKind::Traffic);
+            Ok(Value::Null)
+        }
+        "start_mihomo_memory" => {
+            crate::mihomo_api::start_stream(crate::mihomo_api::StreamKind::Memory).await;
+            Ok(Value::Null)
+        }
+        "stop_mihomo_memory" => {
+            crate::mihomo_api::stop(crate::mihomo_api::StreamKind::Memory);
+            Ok(Value::Null)
+        }
+        "start_mihomo_logs" => {
+            crate::mihomo_api::start_stream(crate::mihomo_api::StreamKind::Logs).await;
+            Ok(Value::Null)
+        }
+        "stop_mihomo_logs" => {
+            crate::mihomo_api::stop(crate::mihomo_api::StreamKind::Logs);
+            Ok(Value::Null)
+        }
+        "start_mihomo_connections" => {
+            crate::mihomo_api::start_stream(crate::mihomo_api::StreamKind::Connections).await;
+            Ok(Value::Null)
+        }
+        "stop_mihomo_connections" => {
+            crate::mihomo_api::stop(crate::mihomo_api::StreamKind::Connections);
             Ok(Value::Null)
         }
         _ => Err(format!("unknown rust bridge command: {command}")),

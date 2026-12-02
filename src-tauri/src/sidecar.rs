@@ -54,6 +54,12 @@ fn current_pid() -> Option<u32> {
     NODE_CHILD_PID.lock().ok().and_then(|p| *p)
 }
 
+/// node-backend 子进程 PID（供 mihomo_api 计算内核 IPC 路径；内核由 node 的 manager
+/// 以 `process.pid` 拼进 socket/pipe 名，Rust 侧必须用同一个 pid）。
+pub fn get_node_pid() -> Option<u32> {
+    current_pid()
+}
+
 /// Tauri app 退出时调用，向 node-backend 发 SIGTERM 使其做清理（关内核、关系统代理），
 /// 最多等待 `timeout`。重启场景下必须等它退出，否则新旧进程会同时操作内核。
 pub fn stop_node_backend(timeout: std::time::Duration) {

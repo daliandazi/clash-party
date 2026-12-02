@@ -3,8 +3,7 @@ import { resolveRustRoute } from './rust-routes'
 
 describe('resolveRustRoute', () => {
   it('returns null for channels still served by node-backend', () => {
-    expect(resolveRustRoute('getAppConfig', [])).toBeNull()
-    expect(resolveRustRoute('mihomoVersion', [])).toBeNull()
+    expect(resolveRustRoute('createProfile', [])).toBeNull()
   })
 
   it('maps positional IPC args to named Tauri command args', () => {
@@ -157,6 +156,202 @@ describe('resolveRustRoute', () => {
     expect(resolveRustRoute('triggerSysProxy', [false])).toEqual({
       command: 'trigger_sys_proxy_checked',
       args: { enable: false }
+    })
+  })
+
+  it('maps L1 config channels', () => {
+    expect(resolveRustRoute('getAppConfig', [])).toEqual({
+      command: 'get_app_config',
+      args: { force: undefined }
+    })
+    expect(resolveRustRoute('patchAppConfig', [{ sysProxy: { enable: true } }])).toEqual({
+      command: 'patch_app_config',
+      args: { patch: { sysProxy: { enable: true } } }
+    })
+    expect(resolveRustRoute('getControledMihomoConfig', [])).toEqual({
+      command: 'get_controled_mihomo_config',
+      args: { force: undefined }
+    })
+    expect(resolveRustRoute('patchControledMihomoConfig', [{ mode: 'global' }])).toEqual({
+      command: 'patch_controled_mihomo_config',
+      args: { patch: { mode: 'global' } }
+    })
+    expect(resolveRustRoute('getProfileConfig', [])).toEqual({
+      command: 'get_profile_config',
+      args: { force: undefined }
+    })
+    expect(resolveRustRoute('setProfileConfig', [{ items: [] }])).toEqual({
+      command: 'set_profile_config',
+      args: { config: { items: [] } }
+    })
+    expect(resolveRustRoute('getProfileItem', ['abc'])).toEqual({
+      command: 'get_profile_item',
+      args: { id: 'abc' }
+    })
+    expect(resolveRustRoute('getCurrentProfileItem', [])).toEqual({
+      command: 'get_current_profile_item',
+      args: {}
+    })
+    expect(resolveRustRoute('updateProfileItem', [{ id: 'a' }])).toEqual({
+      command: 'update_profile_item',
+      args: { item: { id: 'a' } }
+    })
+    expect(resolveRustRoute('removeProfileItem', ['a'])).toEqual({
+      command: 'remove_profile_item',
+      args: { id: 'a' }
+    })
+    expect(resolveRustRoute('getOverrideConfig', [])).toEqual({
+      command: 'get_override_config',
+      args: { force: undefined }
+    })
+    expect(resolveRustRoute('setOverrideConfig', [{ items: [] }])).toEqual({
+      command: 'set_override_config',
+      args: { config: { items: [] } }
+    })
+    expect(resolveRustRoute('getOverrideItem', ['abc'])).toEqual({
+      command: 'get_override_item',
+      args: { id: 'abc' }
+    })
+    expect(resolveRustRoute('addOverrideItem', [{ id: 'a' }])).toEqual({
+      command: 'add_override_item',
+      args: { item: { id: 'a' } }
+    })
+    expect(resolveRustRoute('removeOverrideItem', ['a'])).toEqual({
+      command: 'remove_override_item',
+      args: { id: 'a' }
+    })
+    expect(resolveRustRoute('updateOverrideItem', [{ id: 'a' }])).toEqual({
+      command: 'update_override_item',
+      args: { item: { id: 'a' } }
+    })
+    expect(resolveRustRoute('getPluginConfig', [])).toEqual({
+      command: 'get_plugin_config',
+      args: { force: undefined }
+    })
+  })
+
+  it('maps L1 part B mihomo API channels', () => {
+    expect(resolveRustRoute('mihomoVersion', [])).toEqual({
+      command: 'mihomo_version_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('mihomoCloseConnection', ['conn-id'])).toEqual({
+      command: 'mihomo_close_connection_cmd',
+      args: { id: 'conn-id' }
+    })
+    expect(resolveRustRoute('mihomoCloseAllConnections', [])).toEqual({
+      command: 'mihomo_close_all_connections_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('mihomoRules', [])).toEqual({
+      command: 'mihomo_rules_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('mihomoRulesDisable', [{ '0': false }])).toEqual({
+      command: 'mihomo_rules_disable_cmd',
+      args: { rules: { '0': false } }
+    })
+    expect(resolveRustRoute('mihomoProxies', [])).toEqual({
+      command: 'mihomo_proxies_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('mihomoGroups', [])).toEqual({
+      command: 'mihomo_groups_cmd',
+      args: { includeHidden: undefined }
+    })
+    expect(resolveRustRoute('mihomoGroups', [true])).toEqual({
+      command: 'mihomo_groups_cmd',
+      args: { includeHidden: true }
+    })
+    expect(resolveRustRoute('mihomoProxyProviders', [])).toEqual({
+      command: 'mihomo_proxy_providers_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('mihomoUpdateProxyProviders', ['p1'])).toEqual({
+      command: 'mihomo_update_proxy_providers_cmd',
+      args: { name: 'p1' }
+    })
+    expect(resolveRustRoute('mihomoRuleProviders', [])).toEqual({
+      command: 'mihomo_rule_providers_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('mihomoUpdateRuleProviders', ['r1'])).toEqual({
+      command: 'mihomo_update_rule_providers_cmd',
+      args: { name: 'r1' }
+    })
+    expect(resolveRustRoute('mihomoChangeProxy', ['g', 'p'])).toEqual({
+      command: 'mihomo_change_proxy_cmd',
+      args: { group: 'g', proxy: 'p' }
+    })
+    expect(resolveRustRoute('mihomoUnfixedProxy', ['g'])).toEqual({
+      command: 'mihomo_unfixed_proxy_cmd',
+      args: { group: 'g' }
+    })
+    expect(resolveRustRoute('mihomoUpgradeGeo', [])).toEqual({
+      command: 'mihomo_upgrade_geo_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('mihomoUpgrade', [])).toEqual({
+      command: 'mihomo_upgrade_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('mihomoUpgradeUI', [])).toEqual({
+      command: 'mihomo_upgrade_ui_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('mihomoProxyDelay', ['p', 'http://x', 'prov'])).toEqual({
+      command: 'mihomo_proxy_delay_cmd',
+      args: { proxy: 'p', url: 'http://x', provider: 'prov' }
+    })
+    expect(resolveRustRoute('mihomoGroupDelay', ['g'])).toEqual({
+      command: 'mihomo_group_delay_cmd',
+      args: { group: 'g', url: undefined }
+    })
+    expect(resolveRustRoute('patchMihomoConfig', [{ mode: 'global' }])).toEqual({
+      command: 'patch_mihomo_config_cmd',
+      args: { patch: { mode: 'global' } }
+    })
+    expect(resolveRustRoute('mihomoSmartGroupWeights', ['g'])).toEqual({
+      command: 'mihomo_smart_group_weights_cmd',
+      args: { groupName: 'g' }
+    })
+    expect(resolveRustRoute('mihomoSmartFlushCache', [])).toEqual({
+      command: 'mihomo_smart_flush_cache_cmd',
+      args: { configName: undefined }
+    })
+    expect(resolveRustRoute('mihomoHotReloadConfig', [])).toEqual({
+      command: 'mihomo_hot_reload_config_cmd',
+      args: {}
+    })
+  })
+
+  it('maps L1 part C runtime config channels', () => {
+    expect(resolveRustRoute('getRuntimeConfig', [])).toEqual({
+      command: 'get_runtime_config_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('getRuntimeConfigStr', [])).toEqual({
+      command: 'get_runtime_config_str_cmd',
+      args: {}
+    })
+  })
+
+  it('maps L1 part D profile channels', () => {
+    expect(resolveRustRoute('setProfileStr', ['abc', 'proxies: []'])).toEqual({
+      command: 'set_profile_str',
+      args: { id: 'abc', str: 'proxies: []' }
+    })
+    expect(resolveRustRoute('addProfileItem', [{ type: 'remote', url: 'http://x' }])).toEqual({
+      command: 'add_profile_item',
+      args: { item: { type: 'remote', url: 'http://x' } }
+    })
+    expect(resolveRustRoute('changeCurrentProfile', ['abc'])).toEqual({
+      command: 'change_current_profile',
+      args: { id: 'abc' }
+    })
+    expect(resolveRustRoute('convertMrsRuleset', ['/tmp/a.mrs', 'domain'])).toEqual({
+      command: 'convert_mrs_ruleset',
+      args: { filePath: '/tmp/a.mrs', behavior: 'domain' }
     })
   })
 })

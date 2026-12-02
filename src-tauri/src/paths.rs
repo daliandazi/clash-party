@@ -9,6 +9,11 @@ pub fn data_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
+/// data_dir 下的一个子路径（按文件名拼接）。
+pub fn data_dir_join(data_dir: &Path, name: &str) -> PathBuf {
+    data_dir.join(name)
+}
+
 /// id/theme 来自前端，拼进路径前必须保证它只是一个文件名。
 pub(crate) fn validate_id(id: &str) -> Result<(), String> {
     if id.is_empty() || id == "." || id == ".." || id.contains(['/', '\\', '\0']) {
@@ -60,6 +65,21 @@ pub fn work_dir(data_dir: &Path, diff_work_dir: bool, current: Option<&str>) -> 
 
 pub fn log_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("logs")
+}
+
+/// `mihomoTestDir()`：`data/test`（内核 `-t` 校验的 `-d` 参数）。
+pub fn test_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("test")
+}
+
+/// `mihomoCorePath(core)`：内核二进制路径（Windows 加 `.exe`）。
+pub fn core_path(core: &str) -> PathBuf {
+    let exe = if cfg!(target_os = "windows") {
+        ".exe"
+    } else {
+        ""
+    };
+    core_dir().join(format!("{core}{exe}"))
 }
 
 /// 资源目录：打包时为 `Contents/Resources`，dev 模式为项目根 `extra`。
