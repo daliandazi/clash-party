@@ -60,15 +60,6 @@ import {
   convertMrsRuleset
 } from '../main/config'
 import {
-  startSubStoreFrontendServer,
-  startSubStoreBackendServer,
-  stopSubStoreFrontendServer,
-  stopSubStoreBackendServer,
-  downloadSubStore,
-  subStoreFrontendPort,
-  subStorePort
-} from '../main/resolve/server'
-import {
   quitWithoutCore,
   restartCore,
   checkTunPermissions,
@@ -115,7 +106,6 @@ import {
   resolveThemes,
   writeTheme
 } from '../main/resolve/theme'
-import { subStoreCollections, subStoreSubs } from '../main/core/subStoreApi'
 import { exportGistAgeSecretKey, generateGistAgeKeyPair, getGistUrl } from '../main/resolve/gistApi'
 import { startMonitor } from '../main/resolve/trafficMonitor'
 import { addProfileUpdater, removeProfileUpdater } from '../main/core/profileUpdater'
@@ -135,7 +125,6 @@ import { getAppName } from '../main/utils/appName'
 import { logDir, rulePath } from '../main/utils/dirs'
 import { installMihomoCore, getGitHubTags, clearVersionCache } from '../main/utils/github'
 import { atomicWriteFile } from '../main/utils/safeFile'
-import { startSubStoreServices } from '../main/utils/init'
 import i18next from '../shared/i18n'
 import { app } from './electron-shim'
 import { closeFloatingWindow, showContextMenu, showFloatingWindow } from './floating-window-shim'
@@ -297,14 +286,6 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   reinitWebdavBackupScheduler: reinitScheduler,
   exportLocalBackup,
   importLocalBackup,
-  startSubStoreFrontendServer,
-  stopSubStoreFrontendServer,
-  startSubStoreBackendServer,
-  stopSubStoreBackendServer,
-  ensureSubStoreServices: startSubStoreServices,
-  downloadSubStore,
-  subStoreSubs,
-  subStoreCollections,
   resolveThemes,
   fetchThemes,
   importThemes,
@@ -346,8 +327,6 @@ export const syncHandlers: Record<string, SyncFn> = {
   setNativeTheme,
   getVersion: () => app.getVersion(),
   platform: () => process.platform,
-  subStorePort: () => subStorePort,
-  subStoreFrontendPort: () => subStoreFrontendPort,
   updateTrayIconImmediate,
   showMainWindow,
   closeMainWindow,

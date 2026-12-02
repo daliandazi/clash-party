@@ -16,7 +16,6 @@ const TunPage = createPreloadablePage(() => import('@renderer/pages/tun'))
 const ResourcesPage = createPreloadablePage(() => import('@renderer/pages/resources'))
 const DNSPage = createPreloadablePage(() => import('@renderer/pages/dns'))
 const SnifferPage = createPreloadablePage(() => import('@renderer/pages/sniffer'))
-const SubStorePage = createPreloadablePage(() => import('@renderer/pages/substore'))
 const TrafficPage = createPreloadablePage(() => import('@renderer/pages/traffic'))
 
 export const NetworkPageComponent = NetworkPage.Page
@@ -33,7 +32,6 @@ export const Tun = TunPage.Page
 export const Resources = ResourcesPage.Page
 export const DNS = DNSPage.Page
 export const Sniffer = SnifferPage.Page
-export const SubStore = SubStorePage.Page
 export const Traffic = TrafficPage.Page
 
 // 默认落地页立即预加载，避免首屏等待 chunk 下载。
@@ -52,7 +50,6 @@ const remainingPageLoaders: Array<() => Promise<unknown>> = [
   ResourcesPage.preload,
   OverridePage.preload,
   LogsPage.preload,
-  SubStorePage.preload,
   NetworkPage.preload,
   TrafficPage.preload
 ]

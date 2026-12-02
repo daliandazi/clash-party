@@ -14,7 +14,6 @@ import {
   Rules,
   Settings,
   Sniffer,
-  SubStore,
   Sysproxy,
   Traffic,
   Tun
@@ -86,10 +85,6 @@ const routes = [
   {
     path: '/settings',
     element: <Settings />
-  },
-  {
-    path: '/substore',
-    element: <SubStore />
   },
   {
     path: '/traffic',

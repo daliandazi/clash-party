@@ -18,7 +18,7 @@ import {
   initCoreWatcher
 } from './core/manager'
 import { createTray } from './resolve/tray'
-import { init, initBasic, safeShowErrorBox, startSubStoreServices } from './utils/init'
+import { init, initBasic, safeShowErrorBox } from './utils/init'
 import { initShortcut } from './resolve/shortcut'
 import { startAutoProxySwitch, stopAutoProxySwitch } from './core/autoProxySwitch'
 import { startRuntimeDiagnostics, stopRuntimeDiagnostics } from './core/runtimeHealth'
@@ -395,12 +395,6 @@ app
     const queuedLaunchTargets = pendingLaunchTargets
     pendingLaunchTargets = []
     queuedLaunchTargets.forEach(queueLaunchTarget)
-
-    void startupSafetyPromise
-      .then(async (canContinue) => {
-        if (canContinue) await startSubStoreServices()
-      })
-      .catch((e) => mainLogger.warn('Failed to start sub-store services', e))
 
     const { showFloatingWindow: showFloating = false, disableTray = false } = appConfig
     const uiTasks: Promise<void>[] = [initShortcut()]
