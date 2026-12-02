@@ -136,7 +136,37 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   },
   mihomoHotReloadConfig: { command: 'mihomo_hot_reload_config_cmd', args: noArgs },
   getRuntimeConfig: { command: 'get_runtime_config_cmd', args: noArgs },
-  getRuntimeConfigStr: { command: 'get_runtime_config_str_cmd', args: noArgs }
+  getRuntimeConfigStr: { command: 'get_runtime_config_str_cmd', args: noArgs },
+  restartCore: { command: 'restart_core_cmd', args: noArgs },
+  hasCoreProcess: { command: 'has_core_process_cmd', args: noArgs },
+  quitWithoutCore: { command: 'quit_without_core_cmd', args: noArgs },
+  getAutoProxySwitchState: { command: 'get_auto_proxy_switch_state_cmd', args: noArgs },
+  restartAutoProxySwitch: { command: 'restart_auto_proxy_switch_cmd', args: noArgs },
+  runAutoProxySwitchCheck: {
+    command: 'run_auto_proxy_switch_check_cmd',
+    args: ([reason]) => ({ reason })
+  },
+  addProfileUpdater: { command: 'add_profile_updater_cmd', args: ([item]) => ({ item }) },
+  removeProfileUpdater: { command: 'remove_profile_updater_cmd', args: ([id]) => ({ id }) },
+  getSmartOverrideContent: { command: 'get_smart_override_content', args: noArgs },
+  checkAutoRun: { command: 'check_auto_run_cmd', args: noArgs },
+  enableAutoRun: { command: 'enable_auto_run_cmd', args: noArgs },
+  disableAutoRun: { command: 'disable_auto_run_cmd', args: noArgs },
+  checkTunPermissions: { command: 'check_tun_permissions_cmd', args: noArgs },
+  grantTunPermissions: { command: 'grant_tun_permissions_cmd', args: noArgs },
+  manualGrantCorePermition: { command: 'manual_grant_core_permition_cmd', args: noArgs },
+  checkAdminPrivileges: { command: 'check_admin_privileges_cmd', args: noArgs },
+  restartAsAdmin: { command: 'restart_as_admin_cmd', args: noArgs },
+  checkMihomoCorePermissions: { command: 'check_mihomo_core_permissions_cmd', args: noArgs },
+  requestTunPermissions: { command: 'request_tun_permissions_cmd', args: noArgs },
+  checkHighPrivilegeCore: { command: 'check_high_privilege_core_cmd', args: noArgs },
+  showTunPermissionDialog: { command: 'show_tun_permission_dialog_cmd', args: noArgs },
+  showErrorDialog: {
+    command: 'show_error_dialog_cmd',
+    args: ([title, message]) => ({ title, message })
+  },
+  openUWPTool: { command: 'open_uwp_tool_cmd', args: noArgs },
+  setupFirewall: { command: 'setup_firewall_cmd', args: noArgs }
 }
 
 export function resolveRustRoute(channel: string, args: unknown[]): RustRoute | null {

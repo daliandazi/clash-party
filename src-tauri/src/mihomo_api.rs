@@ -485,21 +485,19 @@ pub async fn patch_mihomo_config(patch: Value) -> Result<(), String> {
     };
 
     // 内核未运行时先重启（TS：hasCoreProcess() == false && app.isReady()）
-    let core_running = node_invoke_bool("hasCoreProcess", json!([])).await;
-    if !core_running {
+    if !crate::core_manager::has_core_process() {
         log::warn!("Core is not running, restarting core before config patch");
-        crate::node_client::invoke("restartCore", json!([])).await?;
+        restart_core_from_app().await?;
     }
 
     match patch_config().await {
         Ok(()) => Ok(()),
         Err(e) => {
-            let running = node_invoke_bool("hasCoreProcess", json!([])).await;
-            if running {
+            if crate::core_manager::has_core_process() {
                 return Err(e);
             }
             log::warn!("Core exited before config patch completed, restarting core");
-            crate::node_client::invoke("restartCore", json!([])).await?;
+            restart_core_from_app().await?;
             patch_config().await
         }
     }
@@ -825,10 +823,9 @@ pub async fn mihomo_upgrade_ui() -> Result<Value, String> {
 }
 
 pub async fn mihomo_hot_reload_config<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    let core_running = node_invoke_bool("hasCoreProcess", json!([])).await;
-    if !core_running {
+    if !crate::core_manager::has_core_process() {
         log::warn!("Core is not running, restarting core instead of hot reload");
-        crate::node_client::invoke("restartCore", json!([])).await?;
+        restart_core_from_app().await?;
         return Ok(());
     }
 
@@ -857,12 +854,11 @@ pub async fn mihomo_hot_reload_config<R: Runtime>(app: &AppHandle<R>) -> Result<
     match result {
         Ok(_) => {}
         Err(e) => {
-            let running = node_invoke_bool("hasCoreProcess", json!([])).await;
-            if running {
+            if crate::core_manager::has_core_process() {
                 return Err(e);
             }
             log::warn!("Core exited before hot reload completed, restarting core");
-            crate::node_client::invoke("restartCore", json!([])).await?;
+            restart_core_from_app().await?;
             return Ok(());
         }
     }
@@ -927,14 +923,14 @@ pub async fn get_tray_icon_status<R: Runtime>(app: &AppHandle<R>) -> Result<Valu
 }
 
 // ---------------------------------------------------------------------------
-// 节点侧辅助（hasCoreProcess 委托给 Node；getRuntimeConfig 已迁到 Rust）
+// 节点侧辅助（hasCoreProcess 由 Rust core_manager 承担；getRuntimeConfig 已迁到 Rust）
 // ---------------------------------------------------------------------------
 
-async fn node_invoke_bool(channel: &str, args: Value) -> bool {
-    matches!(
-        crate::node_client::invoke(channel, args).await,
-        Ok(Value::Bool(true))
-    )
+async fn restart_core_from_app() -> Result<(), String> {
+    match crate::events::latest_app_handle() {
+        Some(app) => crate::core_manager::restart_core(app, false).await,
+        None => Err("No app handle available for restartCore".into()),
+    }
 }
 
 /// `getRuntimeConfig()`（factory 的运行时配置）已迁到 Rust。

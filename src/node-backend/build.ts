@@ -104,6 +104,46 @@ await build({
           return undefined
         })
 
+        // L2 part A：内核进程管理已迁到 Rust，Node 内部对 manager/process 的调用重定向到 shim
+        build.onResolve({ filter: /core\/manager$/ }, (args) => {
+          if (args.resolveDir.startsWith(mainDir)) {
+            return { path: resolve(shimDir, 'manager-shim.ts') }
+          }
+          return undefined
+        })
+
+        build.onResolve({ filter: /core\/process$/ }, (args) => {
+          if (args.resolveDir.startsWith(mainDir)) {
+            return { path: resolve(shimDir, 'process-shim.ts') }
+          }
+          return undefined
+        })
+
+        // L2 part B：权限 / DNS / 管理员 / 开机启动 / SSID 已迁到 Rust
+        const sysShims: Array<[RegExp, string]> = [
+          [/core\/permissions$/, 'permissions-shim.ts'],
+          [/core\/dns$/, 'dns-shim.ts'],
+          [/core\/admin$/, 'admin-shim.ts'],
+          [/sys\/autoRun$/, 'autoRun-shim.ts'],
+          [/sys\/ssid$/, 'ssid-shim.ts']
+        ]
+        for (const [pattern, shim] of sysShims) {
+          build.onResolve({ filter: pattern }, (args) => {
+            if (args.resolveDir.startsWith(mainDir)) {
+              return { path: resolve(shimDir, shim) }
+            }
+            return undefined
+          })
+        }
+
+        // L3 part A：订阅定时更新已迁到 Rust
+        build.onResolve({ filter: /core\/profileUpdater$/ }, (args) => {
+          if (args.resolveDir.startsWith(mainDir)) {
+            return { path: resolve(shimDir, 'profileUpdater-shim.ts') }
+          }
+          return undefined
+        })
+
         build.onResolve({ filter: /resolve\/server$/ }, (args) => {
           if (args.resolveDir.startsWith(mainDir)) {
             return { path: resolve(shimDir, 'server-shim.ts') }

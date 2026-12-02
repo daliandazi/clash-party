@@ -834,9 +834,11 @@ async fn switch_profile<R: Runtime>(app: &AppHandle<R>, id: &str) {
 }
 
 async fn quit_without_core<R: Runtime>(app: &AppHandle<R>) {
-    crate::sidecar::set_lightweight_mode(true);
-    let _ = node_client::invoke("quitWithoutCore", json!([])).await;
-    // node 退出后 sidecar 检测到轻量模式标志会调用 app.exit(0)
+    // 轻量模式：启动 detached 内核后退出 app（与 Rust 侧 core_manager 一致）
+    let app_handle = crate::events::latest_app_handle();
+    if let Some(h) = app_handle {
+        crate::core_manager::quit_without_core(h).await;
+    }
     let _ = app;
 }
 

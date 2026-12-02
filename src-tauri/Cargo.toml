@@ -48,6 +48,10 @@ getrandom = "0.2"
 # JS 覆写脚本（factory）与 age 解密（override/profile 的 age 加密内容）
 rquickjs = { version = "0.15", features = ["futures"] }
 age = { version = "0.13", features = ["armor"] }
+# 5 段 cron（profileUpdater 订阅定时刷新），与 TS croner 语义一致
+cron = "0.14"
+regex = "1"
+chrono = { version = "0.4", features = ["clock"] }
 
 tempfile = "3"
 

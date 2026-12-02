@@ -1,9 +1,16 @@
 #![recursion_limit = "512"]
 
+mod admin;
 mod age;
 mod app_config;
+mod auto_proxy_switch;
+mod autorun;
 mod commands;
 mod config;
+mod core_log;
+mod core_manager;
+mod core_process;
+mod dns;
 mod events;
 mod factory;
 mod files;
@@ -13,15 +20,22 @@ mod glass;
 mod i18n;
 mod merge;
 mod mihomo_api;
+mod misc;
 mod node_client;
 mod pac;
 mod paths;
+mod permissions;
+mod port_fallback;
+mod profile_updater;
+mod runtime_health;
 mod rust_bridge;
 mod shortcut;
 mod sidecar;
+mod ssid;
 mod sysproxy;
 mod system;
 mod template;
+mod timers;
 mod tray;
 mod yaml;
 
@@ -104,6 +118,7 @@ pub fn run() {
             config::overrides::get_override_config,
             config::overrides::set_override_config,
             config::overrides::get_override_item,
+            config::overrides::get_smart_override_content,
             config::overrides::add_override_item,
             config::overrides::remove_override_item,
             config::overrides::update_override_item,
@@ -150,6 +165,29 @@ pub fn run() {
             factory::generate_profile,
             factory::get_runtime_config_cmd,
             factory::get_runtime_config_str_cmd,
+            core_manager::restart_core_cmd,
+            core_manager::has_core_process_cmd,
+            core_manager::quit_without_core_cmd,
+            profile_updater::add_profile_updater_cmd,
+            profile_updater::remove_profile_updater_cmd,
+            auto_proxy_switch::get_auto_proxy_switch_state_cmd,
+            auto_proxy_switch::restart_auto_proxy_switch_cmd,
+            auto_proxy_switch::run_auto_proxy_switch_check_cmd,
+            autorun::check_auto_run_cmd,
+            autorun::enable_auto_run_cmd,
+            autorun::disable_auto_run_cmd,
+            permissions::check_tun_permissions_cmd,
+            permissions::grant_tun_permissions_cmd,
+            permissions::manual_grant_core_permition_cmd,
+            permissions::check_admin_privileges_cmd,
+            permissions::restart_as_admin_cmd,
+            permissions::check_mihomo_core_permissions_cmd,
+            permissions::request_tun_permissions_cmd,
+            permissions::check_high_privilege_core_cmd,
+            permissions::show_tun_permission_dialog_cmd,
+            permissions::show_error_dialog_cmd,
+            misc::open_uwp_tool_cmd,
+            misc::setup_firewall_cmd,
         ])
         .on_window_event(|window, event| {
             // 与 Electron 版一致：关闭主窗口只是隐藏，托盘仍可唤回
@@ -190,6 +228,53 @@ pub fn run() {
             // 订阅 node 事件（影响托盘的 channel 重建菜单/刷新图标）。
             node_client::subscribe_events(app_handle.clone());
 
+            // L2：Rust 驱动内核启动。等 node initBasic 完成（端口就绪）后再拉内核，
+            // 保证默认配置/目录已就绪；Node 侧 startup.ts 的 startCoreForStartup 经 shim
+            // 走 Rust，检测到 hasCoreProcess 后自动跳过，不会二次启动。
+            let app_for_core = app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                core_manager::begin_core_initialization();
+                // 等 node 端口就绪（initBasic 完成），最多 10s
+                let mut ready = false;
+                for _ in 0..50 {
+                    if crate::sidecar::get_port().is_some() {
+                        ready = true;
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+                let can_start = if ready {
+                    match core_manager::start_core_for_startup(app_for_core.clone()).await {
+                        Ok(()) => true,
+                        Err(e) => {
+                            log::error!("Core startup failed: {e}");
+                            false
+                        }
+                    }
+                } else {
+                    log::warn!("Node backend not ready, skipping core startup");
+                    false
+                };
+                core_manager::complete_core_initialization(can_start);
+
+                if can_start {
+                    // 核心就绪后启动附属服务（L3：订阅更新 / 自动切换 / 运行时诊断），
+                    // 对照 startup.ts 的 Promise.allSettled。
+                    let app_for_updater = app_for_core.clone();
+                    tauri::async_runtime::spawn(async move {
+                        crate::profile_updater::init_profile_updater(&app_for_updater).await;
+                    });
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) = crate::auto_proxy_switch::start_auto_proxy_switch().await {
+                            log::warn!("startAutoProxySwitch failed: {e}");
+                        }
+                    });
+                    tauri::async_runtime::spawn(async move {
+                        crate::runtime_health::start_runtime_diagnostics().await;
+                    });
+                }
+            });
+
             // 启动时注册全局快捷键，并按 showFloatingWindow 决定是否显示悬浮窗。
             let app_for_shortcuts = app_handle.clone();
             tauri::async_runtime::spawn(async move {
@@ -198,6 +283,15 @@ pub fn run() {
                     floating::show_floating_window(app_for_shortcuts);
                 }
             });
+
+            // 阶段 4b：Rust 开启 SSID 监听（Node 的 init() 不再被 Tauri 调用）。
+            let app_for_ssid = app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                ssid::start_ssid_check(app_for_ssid).await;
+            });
+
+            // L3：resume 检测（墙钟跳变启发式，近似 powerMonitor.on('resume')）。
+            runtime_health::start_resume_watcher();
 
             let app_for_fallback = app_handle.clone();
             tauri::async_runtime::spawn(async move {
@@ -218,10 +312,14 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                // 阶段 4a：系统代理已由 Rust 接管，先关系统代理（force，helper 超时 750ms），
-                // 再让 node-backend 停内核，等价于 Electron lifecycle.ts 的 cleanupBeforeExit。
+                // L2：Rust 自己管理内核，退出时先停内核（recoverDNS force 清理仍走 node），
+                // 再关系统代理，最后停 node。
                 if let Ok(data_dir) = paths::data_dir(app) {
                     tauri::async_runtime::block_on(async move {
+                        let _ = tokio::time::timeout(Duration::from_secs(3), async {
+                            let _ = crate::core_manager::stop_core_for_exit(app.clone()).await;
+                        })
+                        .await;
                         let _ = tokio::time::timeout(
                             std::time::Duration::from_millis(1200),
                             sysproxy::cleanup_on_exit(data_dir),
@@ -229,6 +327,7 @@ pub fn run() {
                         .await;
                     });
                 }
+                tauri::async_runtime::block_on(runtime_health::stop_runtime_diagnostics());
                 sidecar::stop_node_backend(NODE_SHUTDOWN_TIMEOUT);
             }
         });

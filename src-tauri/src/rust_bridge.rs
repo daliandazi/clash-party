@@ -192,6 +192,11 @@ fn header_value(headers: &str, name: &str) -> Option<String> {
     None
 }
 
+/// 取全局 AppHandle（core_manager 用具体 Wry 类型）。
+fn app_handle() -> Result<tauri::AppHandle, String> {
+    crate::events::latest_app_handle().ok_or_else(|| "No app handle available".to_string())
+}
+
 async fn respond(
     stream: &mut tokio::net::TcpStream,
     status: u16,
@@ -579,6 +584,239 @@ async fn dispatch<R: Runtime>(
         "stop_mihomo_connections" => {
             crate::mihomo_api::stop(crate::mihomo_api::StreamKind::Connections);
             Ok(Value::Null)
+        }
+        // ---- L2 part A：内核进程管理 ----
+        "has_core_process" => Ok(Value::Bool(crate::core_manager::has_core_process())),
+        "restart_core" => {
+            let force = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            let h = app_handle()?;
+            crate::core_manager::restart_core(h, force).await?;
+            Ok(Value::Null)
+        }
+        "stop_core" => {
+            let force = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            let h = app_handle()?;
+            crate::core_manager::stop_core(h, force).await?;
+            Ok(Value::Null)
+        }
+        "stop_core_for_exit" => {
+            let h = app_handle()?;
+            crate::core_manager::stop_core_for_exit(h).await?;
+            Ok(Value::Null)
+        }
+        "start_core" => {
+            let detached = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            let skip_stop = args.get(1).and_then(|a| a.as_bool()).unwrap_or(false);
+            let h = app_handle()?;
+            crate::core_manager::start_core(h, detached, skip_stop).await?;
+            Ok(Value::Null)
+        }
+        "start_core_for_startup" => {
+            let h = app_handle()?;
+            crate::core_manager::start_core_for_startup(h).await?;
+            Ok(Value::Null)
+        }
+        "quit_without_core" => {
+            let h = app_handle()?;
+            crate::core_manager::quit_without_core(h).await;
+            Ok(Value::Null)
+        }
+        "keep_core_alive" => {
+            let h = app_handle()?;
+            Ok(Value::Bool(crate::core_manager::keep_core_alive(h).await))
+        }
+        "check_profile_config" => {
+            let config_path = args
+                .first()
+                .and_then(|a| a.as_str())
+                .ok_or_else(|| "config_path missing".to_string())?;
+            let core = args.get(1).and_then(|a| a.as_str()).unwrap_or("mihomo");
+            let age_secret_key = args.get(2).and_then(|a| a.as_str()).unwrap_or("");
+            let data_dir = crate::paths::data_dir(app)?;
+            crate::core_manager::check_profile_config(
+                &data_dir,
+                std::path::Path::new(config_path),
+                core,
+                age_secret_key,
+            )
+            .await?;
+            Ok(Value::Null)
+        }
+        "trigger_sys_proxy_checked" => {
+            let enable = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            crate::sysproxy::trigger_sys_proxy_checked(app.clone(), enable).await?;
+            Ok(Value::Null)
+        }
+        "get_mihomo_ipc_path" => Ok(Value::String(crate::core_process::get_mihomo_ipc_path())),
+        "verify_process_owner" => {
+            let pid = args
+                .first()
+                .and_then(|a| a.as_u64())
+                .map(|v| v as u32)
+                .ok_or_else(|| "pid missing".to_string())?;
+            let names: Vec<&str> = args
+                .get(1)
+                .and_then(|a| a.as_array())
+                .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
+                .unwrap_or_default();
+            let owned = crate::core_process::verify_process_owner(pid, &names).await;
+            Ok(Value::Bool(owned))
+        }
+        // ---- L2 part B：开机启动 / 权限 / SSID / DNS ----
+        "check_auto_run" => {
+            let h = app_handle()?;
+            Ok(Value::Bool(crate::autorun::check_auto_run(&h).await?))
+        }
+        "enable_auto_run" => {
+            let h = app_handle()?;
+            crate::autorun::enable_auto_run(&h).await?;
+            Ok(Value::Null)
+        }
+        "disable_auto_run" => {
+            let h = app_handle()?;
+            crate::autorun::disable_auto_run(&h).await?;
+            Ok(Value::Null)
+        }
+        "check_admin_privileges" => Ok(Value::Bool(crate::admin::check_admin_privileges().await?)),
+        "prime_admin_privileges_cache" => {
+            let v = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            crate::admin::prime_admin_privileges_cache(v);
+            Ok(Value::Null)
+        }
+        "init_admin_status" => {
+            crate::permissions::init_admin_status().await;
+            Ok(Value::Null)
+        }
+        "get_session_admin_status" => {
+            Ok(Value::Bool(crate::permissions::get_session_admin_status()))
+        }
+        "check_mihomo_core_permissions" => {
+            let h = app_handle()?;
+            Ok(Value::Bool(
+                crate::permissions::check_mihomo_core_permissions(&h).await?,
+            ))
+        }
+        "check_high_privilege_core" => {
+            let h = app_handle()?;
+            Ok(Value::Bool(
+                crate::permissions::check_high_privilege_core(&h).await?,
+            ))
+        }
+        "grant_tun_permissions" => {
+            let h = app_handle()?;
+            crate::permissions::grant_tun_permissions(&h).await?;
+            Ok(Value::Null)
+        }
+        "restart_as_admin" => {
+            let for_tun = args.first().and_then(|a| a.as_bool()).unwrap_or(true);
+            let h = app_handle()?;
+            crate::permissions::restart_as_admin(h, for_tun).await?;
+            Ok(Value::Null)
+        }
+        "request_tun_permissions" => {
+            let h = app_handle()?;
+            crate::permissions::request_tun_permissions(h).await?;
+            Ok(Value::Null)
+        }
+        "show_tun_permission_dialog" => {
+            let h = app_handle()?;
+            Ok(Value::Bool(
+                crate::permissions::show_tun_permission_dialog(&h).await?,
+            ))
+        }
+        "show_error_dialog" => {
+            let title = args
+                .first()
+                .and_then(|a| a.as_str())
+                .unwrap_or("")
+                .to_string();
+            let message = args
+                .get(1)
+                .and_then(|a| a.as_str())
+                .unwrap_or("")
+                .to_string();
+            let h = app_handle()?;
+            crate::permissions::show_error_dialog(&h, title, message).await?;
+            Ok(Value::Null)
+        }
+        "check_tun_permissions" => {
+            let h = app_handle()?;
+            Ok(Value::Bool(
+                crate::permissions::check_tun_permissions(&h).await?,
+            ))
+        }
+        "manual_grant_core_permition" => {
+            let h = app_handle()?;
+            crate::permissions::manual_grant_core_permition(&h).await?;
+            Ok(Value::Null)
+        }
+        "get_default_device" => Ok(Value::String(crate::dns::get_default_device().await?)),
+        "set_public_dns" => {
+            let h = app_handle()?;
+            crate::dns::set_public_dns(h).await?;
+            Ok(Value::Null)
+        }
+        "recover_dns" => {
+            let force = args.first().and_then(|a| a.as_bool()).unwrap_or(false);
+            let timeout = args
+                .get(1)
+                .and_then(|a| a.as_u64())
+                .map(Duration::from_millis);
+            let h = app_handle()?;
+            crate::dns::recover_dns(h, force, timeout).await?;
+            Ok(Value::Null)
+        }
+        "get_current_ssid" => Ok(crate::ssid::get_current_ssid()
+            .await
+            .map(Value::String)
+            .unwrap_or(Value::Null)),
+        "start_ssid_check" => {
+            let h = app_handle()?;
+            crate::ssid::start_ssid_check(h).await;
+            Ok(Value::Null)
+        }
+        "stop_ssid_check" => {
+            crate::ssid::stop_ssid_check();
+            Ok(Value::Null)
+        }
+        "open_uwp_tool" => {
+            let h = app_handle()?;
+            crate::misc::open_uwp_tool(&h).await?;
+            Ok(Value::Null)
+        }
+        "setup_firewall" => {
+            let h = app_handle()?;
+            crate::misc::setup_firewall(&h).await?;
+            Ok(Value::Null)
+        }
+        // ---- L3 part A：订阅定时更新 / 自动切换 ----
+        "add_profile_updater" => {
+            let item = args.first().cloned().unwrap_or(Value::Null);
+            crate::profile_updater::add_profile_updater(item);
+            Ok(Value::Null)
+        }
+        "remove_profile_updater" => {
+            let id = args
+                .first()
+                .and_then(|a| a.as_str())
+                .unwrap_or("")
+                .to_string();
+            crate::profile_updater::remove_profile_updater(&id);
+            Ok(Value::Null)
+        }
+        "get_auto_proxy_switch_state" => Ok(crate::auto_proxy_switch::service().get_state().await),
+        "restart_auto_proxy_switch" => {
+            let svc = crate::auto_proxy_switch::service();
+            svc.restart().await
+        }
+        "run_auto_proxy_switch_check" => {
+            let reason = args
+                .first()
+                .and_then(|a| a.as_str())
+                .unwrap_or("manual")
+                .to_string();
+            let svc = crate::auto_proxy_switch::service();
+            svc.run_check(&reason).await
         }
         _ => Err(format!("unknown rust bridge command: {command}")),
     }

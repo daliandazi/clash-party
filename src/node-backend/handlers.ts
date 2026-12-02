@@ -1,30 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import path from 'path'
 import v8 from 'v8'
-import {
-  getAutoProxySwitchState,
-  restartAutoProxySwitch,
-  runAutoProxySwitchCheck
-} from '../main/core/autoProxySwitch'
-import { checkAutoRun, disableAutoRun, enableAutoRun } from '../main/sys/autoRun'
-import { getOverrideItem } from '../main/config'
-import {
-  quitWithoutCore,
-  restartCore,
-  hasCoreProcess,
-  checkTunPermissions,
-  grantTunPermissions,
-  manualGrantCorePermition,
-  checkAdminPrivileges,
-  restartAsAdmin,
-  checkMihomoCorePermissions,
-  requestTunPermissions,
-  checkHighPrivilegeCore,
-  showTunPermissionDialog,
-  showErrorDialog
-} from '../main/core/manager'
 import { checkUpdate, downloadAndInstallUpdate } from '../main/resolve/autoUpdater'
-import { openUWPTool, resetAppConfig, setNativeTheme, setupFirewall } from '../main/sys/misc'
+import { resetAppConfig, setNativeTheme } from '../main/sys/misc'
 import {
   listWebdavBackups,
   webdavBackup,
@@ -42,7 +20,6 @@ import {
   scheduleRuntimeConfigUpload
 } from '../main/resolve/gistApi'
 import { startMonitor } from '../main/resolve/trafficMonitor'
-import { addProfileUpdater, removeProfileUpdater } from '../main/core/profileUpdater'
 import {
   previewPlugin,
   installPlugin,
@@ -61,15 +38,6 @@ import i18next from '../shared/i18n'
 
 type AsyncFn = (...args: any[]) => Promise<any>
 type SyncFn = (...args: any[]) => any
-
-async function getSmartOverrideContent(): Promise<string | null> {
-  try {
-    const override = await getOverrideItem('smart-core-override')
-    return override?.file || null
-  } catch {
-    return null
-  }
-}
 
 async function fetchIPInfo(url: string): Promise<unknown> {
   const res = await httpGet<unknown>(url, { timeout: 10000, responseType: 'json' })
@@ -110,32 +78,8 @@ async function clearMihomoVersionCache(): Promise<void> {
 }
 
 export const asyncHandlers: Record<string, AsyncFn> = {
-  getAutoProxySwitchState: async () => getAutoProxySwitchState(),
-  restartAutoProxySwitch,
-  runAutoProxySwitchCheck,
-  checkAutoRun,
-  enableAutoRun,
-  disableAutoRun,
-  addProfileUpdater,
-  removeProfileUpdater,
   scheduleRuntimeConfigUpload,
-  getSmartOverrideContent,
-  restartCore,
-  hasCoreProcess: async () => hasCoreProcess(),
   startMonitor,
-  quitWithoutCore,
-  checkTunPermissions,
-  grantTunPermissions,
-  manualGrantCorePermition,
-  checkAdminPrivileges,
-  restartAsAdmin,
-  checkMihomoCorePermissions,
-  requestTunPermissions,
-  checkHighPrivilegeCore,
-  showTunPermissionDialog,
-  showErrorDialog,
-  openUWPTool,
-  setupFirewall,
   checkUpdate,
   downloadAndInstallUpdate,
   fetchMihomoTags,

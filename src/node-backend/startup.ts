@@ -29,10 +29,7 @@ export async function startBackgroundServices(): Promise<void> {
 
     const { initCoreWatcher, startCoreForStartup } = await import('../main/core/manager')
     const { startMonitor } = await import('../main/resolve/trafficMonitor')
-    const { initProfileUpdater } = await import('../main/core/profileUpdater')
     const { initWebdavBackupScheduler } = await import('../main/resolve/backup')
-    const { startAutoProxySwitch } = await import('../main/core/autoProxySwitch')
-    const { startRuntimeDiagnostics } = await import('../main/core/runtimeHealth')
 
     initCoreWatcher()
 
@@ -48,18 +45,17 @@ export async function startBackgroundServices(): Promise<void> {
     log.info('Core process launched, waiting for readiness')
 
     // core 就绪后再启动附属服务，不阻塞主流程；
-    // started 在附属服务全部完成后才置为 true，防止二次调用过早被拦截
+    // started 在附属服务全部完成后才置为 true，防止二次调用过早被拦截。
+    // L3：initProfileUpdater / startAutoProxySwitch / startRuntimeDiagnostics 已迁到 Rust（lib.rs），
+    // 这里只保留仍在 Node 的 WebDAV 定时备份与流量监控。
     if (coreReadinessPromises.length > 0) {
       coreReadinessPromises[0]
         .then(async () => {
           log.info('Core ready, starting ancillary services')
           await Promise.allSettled([
-            initProfileUpdater().catch((e) => log.warn('initProfileUpdater failed', e)),
             initWebdavBackupScheduler().catch((e) =>
               log.warn('initWebdavBackupScheduler failed', e)
-            ),
-            startAutoProxySwitch().catch((e) => log.warn('startAutoProxySwitch failed', e)),
-            startRuntimeDiagnostics().catch((e) => log.warn('startRuntimeDiagnostics failed', e))
+            )
           ])
           log.info('Ancillary services started')
           started = true

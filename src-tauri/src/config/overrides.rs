@@ -87,6 +87,19 @@ pub async fn get_override_item<R: Runtime>(
     get_override_item_impl(&app, id).await
 }
 
+/// `getSmartOverrideContent`：读 smart-core-override 的 `file` 字段（TS 恒为 null，因 file 不落盘）。
+#[tauri::command]
+pub async fn get_smart_override_content<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Option<String>, String> {
+    let item = get_override_item_impl(&app, "smart-core-override".to_string()).await?;
+    Ok(item.and_then(|i| {
+        i.get("file")
+            .and_then(|f| f.as_str())
+            .map(|s| s.to_string())
+    }))
+}
+
 /// `updateOverrideItem` 核心逻辑（找不到抛错）。
 pub async fn update_override_item_impl<R: Runtime>(
     app: &AppHandle<R>,

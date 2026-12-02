@@ -35,12 +35,8 @@ fn rust_bridge_port() -> Option<u16> {
 fn rust_bridge_token() -> Option<String> {
     RUST_BRIDGE_TOKEN.lock().ok().and_then(|t| t.clone())
 }
-/// 轻量模式标志：node 退出后如果此标志为真，则整个 app 也退出。
+/// 轻量模式标志（L2 起由 Rust core_manager 的 quit_without_core 直接退出，此标志保持 false）。
 static LIGHTWEIGHT_MODE: AtomicBool = AtomicBool::new(false);
-
-pub fn set_lightweight_mode(enabled: bool) {
-    LIGHTWEIGHT_MODE.store(enabled, Ordering::Relaxed);
-}
 
 fn lightweight_mode() -> bool {
     LIGHTWEIGHT_MODE.load(Ordering::Relaxed)

@@ -4,9 +4,7 @@
 use serde_json::Value;
 use tauri::{AppHandle, Runtime};
 
-use super::{
-    emit_profile_config_updated, i18n_t, load_cached, node_invoke, profile_store, store_and_write,
-};
+use super::{emit_profile_config_updated, i18n_t, load_cached, profile_store, store_and_write};
 use crate::config::remote::FetchResult;
 use crate::paths::{data_dir, data_dir_join};
 
@@ -203,8 +201,8 @@ pub async fn remove_profile_item_impl<R: Runtime>(
     let dir = data_dir(app)?;
     let path = profile_path(&dir);
 
-    // 先跑 Node 侧的 removeProfileUpdater / revokePluginDevice 等（副作用）
-    let _ = node_invoke("removeProfileUpdater", serde_json::json!([id.clone()])).await;
+    // 先移除 Rust 侧 profile updater
+    crate::profile_updater::remove_profile_updater(&id);
 
     let mut config = load(app, true).await?;
     let mut should_restart = false;
@@ -238,8 +236,8 @@ pub async fn remove_profile_item_impl<R: Runtime>(
     let profile_file = data_dir_join(&dir, &format!("profiles/{id}.yaml"));
     let _ = std::fs::remove_file(&profile_file);
 
-    if should_restart {
-        let _ = node_invoke("restartCore", serde_json::json!([])).await;
+    if should_restart && let Some(h) = crate::events::latest_app_handle() {
+        let _ = crate::core_manager::restart_core(h, false).await;
     }
     // 删除 profile 工作目录（副作用，Node 端有 pkexec 处理；先尝试直接删）
     let work = data_dir_join(&dir, &format!("work/{id}"));
@@ -773,7 +771,9 @@ pub async fn set_profile_str_impl<R: Runtime>(
             Err(e) => {
                 log::error!("Failed to reload config: {e}");
                 log::info!("Falling back to restart core");
-                super::node_invoke("restartCore", serde_json::json!([]))
+                let app_handle = crate::events::latest_app_handle()
+                    .ok_or_else(|| "No app handle available".to_string())?;
+                crate::core_manager::restart_core(app_handle, false)
                     .await
                     .map_err(|restart_err| {
                         log::error!("Failed to restart core: {restart_err}");
@@ -829,7 +829,9 @@ pub async fn change_current_profile_impl<R: Runtime>(
                 let _ = crate::mihomo_api::mihomo_close_all_connections().await;
             }
         } else {
-            super::node_invoke("restartCore", serde_json::json!([])).await?;
+            let app_handle = crate::events::latest_app_handle()
+                .ok_or_else(|| "No app handle available".to_string())?;
+            crate::core_manager::restart_core(app_handle, false).await?;
         }
         Ok::<(), String>(())
     }
@@ -914,8 +916,8 @@ pub async fn add_profile_item_impl<R: Runtime>(
         change_current_profile_impl(app, new_id.clone()).await?;
     }
 
-    // 更新器仍由 Node（profileUpdater.ts）管理
-    let _ = super::node_invoke("addProfileUpdater", serde_json::json!([new_item])).await;
+    // 更新器已迁到 Rust
+    crate::profile_updater::add_profile_updater(new_item.clone());
     Ok(())
 }
 
@@ -1081,7 +1083,7 @@ pub async fn upsert_plugin_profile_impl<R: Runtime>(
     if is_new {
         let created = get_profile_item_impl(app, Some(profile_id)).await?;
         if !created.is_null() {
-            let _ = super::node_invoke("addProfileUpdater", serde_json::json!([created])).await;
+            crate::profile_updater::add_profile_updater(created);
         }
     }
     Ok(())

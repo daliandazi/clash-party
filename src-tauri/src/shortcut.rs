@@ -226,8 +226,9 @@ async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
             tray::refresh_tray_icon(app);
         }
         "quitWithoutCoreShortcut" => {
-            crate::sidecar::set_lightweight_mode(true);
-            let _ = node_client::invoke("quitWithoutCore", json!([])).await;
+            if let Some(h) = crate::events::latest_app_handle() {
+                crate::core_manager::quit_without_core(h).await;
+            }
         }
         "restartAppShortcut" => {
             app.request_restart();

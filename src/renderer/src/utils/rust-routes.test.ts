@@ -325,6 +325,21 @@ describe('resolveRustRoute', () => {
     })
   })
 
+  it('maps L2 part A core manager channels', () => {
+    expect(resolveRustRoute('restartCore', [])).toEqual({
+      command: 'restart_core_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('hasCoreProcess', [])).toEqual({
+      command: 'has_core_process_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('quitWithoutCore', [])).toEqual({
+      command: 'quit_without_core_cmd',
+      args: {}
+    })
+  })
+
   it('maps L1 part C runtime config channels', () => {
     expect(resolveRustRoute('getRuntimeConfig', [])).toEqual({
       command: 'get_runtime_config_cmd',
@@ -332,6 +347,69 @@ describe('resolveRustRoute', () => {
     })
     expect(resolveRustRoute('getRuntimeConfigStr', [])).toEqual({
       command: 'get_runtime_config_str_cmd',
+      args: {}
+    })
+  })
+
+  it('maps L2 part B permissions / autorun / misc channels', () => {
+    expect(resolveRustRoute('checkAutoRun', [])).toEqual({
+      command: 'check_auto_run_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('enableAutoRun', [])).toEqual({
+      command: 'enable_auto_run_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('disableAutoRun', [])).toEqual({
+      command: 'disable_auto_run_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('checkTunPermissions', [])).toEqual({
+      command: 'check_tun_permissions_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('grantTunPermissions', [])).toEqual({
+      command: 'grant_tun_permissions_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('manualGrantCorePermition', [])).toEqual({
+      command: 'manual_grant_core_permition_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('checkAdminPrivileges', [])).toEqual({
+      command: 'check_admin_privileges_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('restartAsAdmin', [])).toEqual({
+      command: 'restart_as_admin_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('checkMihomoCorePermissions', [])).toEqual({
+      command: 'check_mihomo_core_permissions_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('requestTunPermissions', [])).toEqual({
+      command: 'request_tun_permissions_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('checkHighPrivilegeCore', [])).toEqual({
+      command: 'check_high_privilege_core_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('showTunPermissionDialog', [])).toEqual({
+      command: 'show_tun_permission_dialog_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('showErrorDialog', ['Title', 'Message'])).toEqual({
+      command: 'show_error_dialog_cmd',
+      args: { title: 'Title', message: 'Message' }
+    })
+    expect(resolveRustRoute('openUWPTool', [])).toEqual({
+      command: 'open_uwp_tool_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('setupFirewall', [])).toEqual({
+      command: 'setup_firewall_cmd',
       args: {}
     })
   })
@@ -352,6 +430,37 @@ describe('resolveRustRoute', () => {
     expect(resolveRustRoute('convertMrsRuleset', ['/tmp/a.mrs', 'domain'])).toEqual({
       command: 'convert_mrs_ruleset',
       args: { filePath: '/tmp/a.mrs', behavior: 'domain' }
+    })
+  })
+
+  it('maps L3 auto-switch / profile-updater channels', () => {
+    expect(resolveRustRoute('getAutoProxySwitchState', [])).toEqual({
+      command: 'get_auto_proxy_switch_state_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('restartAutoProxySwitch', [])).toEqual({
+      command: 'restart_auto_proxy_switch_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('runAutoProxySwitchCheck', ['manual'])).toEqual({
+      command: 'run_auto_proxy_switch_check_cmd',
+      args: { reason: 'manual' }
+    })
+    expect(resolveRustRoute('runAutoProxySwitchCheck', [])).toEqual({
+      command: 'run_auto_proxy_switch_check_cmd',
+      args: { reason: undefined }
+    })
+    expect(resolveRustRoute('addProfileUpdater', [{ id: 'abc', type: 'remote' }])).toEqual({
+      command: 'add_profile_updater_cmd',
+      args: { item: { id: 'abc', type: 'remote' } }
+    })
+    expect(resolveRustRoute('removeProfileUpdater', ['abc'])).toEqual({
+      command: 'remove_profile_updater_cmd',
+      args: { id: 'abc' }
+    })
+    expect(resolveRustRoute('getSmartOverrideContent', [])).toEqual({
+      command: 'get_smart_override_content',
+      args: {}
     })
   })
 })

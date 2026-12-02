@@ -877,7 +877,10 @@ mod js_override_tests {
 
     #[test]
     fn keeps_profile_when_script_throws_or_returns_non_object() {
-        assert_eq!(run("function main(c) { throw new Error('x') }")["mode"], "rule");
+        assert_eq!(
+            run("function main(c) { throw new Error('x') }")["mode"],
+            "rule"
+        );
         assert_eq!(run("function main(c) { return 1 }")["mode"], "rule");
     }
 
