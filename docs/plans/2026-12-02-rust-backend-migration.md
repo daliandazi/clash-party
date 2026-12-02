@@ -106,3 +106,36 @@ Node 在内存里缓存了 `config.yaml`、`mihomo.yaml`、`profile.yaml`、`ove
   - Cmd+Q 能完整退出，内核和系统代理都被清理。
   - 点关闭按钮后，能从托盘重新打开窗口。
   - 设置里的"重启应用"能正常重启。
+
+---
+
+## 阶段 2：无副作用的文件读写
+
+判定标准：Node 端实现只做"读文件"或"原子写文件"，没有内存缓存、热重载或其他副作用。
+`config.yaml`、`profile.yaml` 只读不写：Node 改配置时总是同步写盘，所以 Rust 读文件拿到的就是最新值。
+
+| channel                | 参数            | Rust 命令             | 行为（对照 Node 实现）                                                                                                 |
+| ---------------------- | --------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `getRuleStr`           | `id`            | `get_rule_str`        | 读 `rules/{id}.yaml`（`src/main/utils/ipc.ts`）                                                                        |
+| `setRuleStr`           | `id, str`       | `set_rule_str`        | 原子写 `rules/{id}.yaml`                                                                                               |
+| `getOverride`          | `id, ext`       | `get_override`        | 读 `override/{id}.{ext}`，ext ∈ js/yaml/log；文件不存在返回 `""`（`config/override.ts`）                               |
+| `setOverride`          | `id, ext, str`  | `set_override`        | 原子写，ext ∈ js/yaml                                                                                                  |
+| `getProfileStr`        | `id?`           | `get_profile_str`     | 读 `profiles/{id or 'default'}.yaml`；不存在返回 `"proxies: []\nproxy-groups: []\nrules: []\n"`（`config/profile.ts`） |
+| `readTheme`            | `theme`         | `read_theme`          | 读 `themes/{theme}`；不存在返回 `""`（`resolve/theme.ts`）                                                             |
+| `writeTheme`           | `theme, css`    | `write_theme`         | 原子写 `themes/{theme}`                                                                                                |
+| `readImageFileDataURL` | `filePath`      | `read_image_data_url` | `data:{mime};base64,...`，mime 按扩展名（`sys/misc.ts`）                                                               |
+| `getInterfaces`        | —               | `get_interfaces`      | `{ [name]: [{ address, netmask, family: 'IPv4'                                                                         | 'IPv6', internal }] }` |
+| `getFileStr`           | `path`          | `get_work_file_str`   | 绝对路径直接读；否则相对工作目录（`config/profile.ts`）                                                                |
+| `setFileStr`           | `path, content` | `set_work_file_str`   | 同上，原子写                                                                                                           |
+
+工作目录：`config.yaml` 的 `diffWorkDir` 为 true 时用 `work/{current or 'default'}`，否则用 `work`。`current` 取自 `profile.yaml`。
+绝对路径判定和 Node 一致：以 `/` 开头，或匹配 `^[a-zA-Z]:\\`。
+
+### 实现要求
+
+- `src-tauri/src/fsutil.rs`：`atomic_write(path, bytes)`。用 `tempfile::NamedTempFile::new_in(父目录)` 写入，`sync_all` 后 `persist` 覆盖目标；失败时不能破坏原文件。
+- `src-tauri/src/paths.rs` 增加 `rule_path`、`theme_path`、`profile_config_path`、`work_dir`。`id` 和 `theme` 都要经过 `validate_id`。
+- `src-tauri/src/files.rs`：放上表中的命令。纯逻辑（mime 映射、工作目录解析、默认 profile 字符串）写成独立函数并加单元测试。文件读写用 `tempfile::tempdir()` 测试。
+- 新依赖：`base64`、`if-addrs`；`tempfile` 从 dev-dependencies 移到 dependencies。
+- `rust-routes.ts` 和 `rust-routes.test.ts` 增加上表的映射。
+- `src/node-backend/handlers.ts` 删除上表中的 channel 和由此产生的无用 import。不改 `src/main/`。

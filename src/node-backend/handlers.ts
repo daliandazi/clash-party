@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import path from 'path'
 import v8 from 'v8'
-import { readFile } from 'fs/promises'
 import {
   getAutoProxySwitchState,
   restartAutoProxySwitch,
@@ -43,9 +42,6 @@ import {
   addProfileItem,
   removeProfileItem,
   changeCurrentProfile,
-  getProfileStr,
-  getFileStr,
-  setFileStr,
   setProfileStr,
   updateProfileItem,
   setProfileConfig,
@@ -54,8 +50,6 @@ import {
   getOverrideItem,
   addOverrideItem,
   removeOverrideItem,
-  getOverride,
-  setOverride,
   updateOverrideItem,
   convertMrsRuleset
 } from '../main/config'
@@ -76,13 +70,7 @@ import {
 } from '../main/core/manager'
 import { triggerSysProxy } from '../main/sys/sysproxy'
 import { checkUpdate, downloadAndInstallUpdate } from '../main/resolve/autoUpdater'
-import {
-  openUWPTool,
-  readImageFileDataURL,
-  resetAppConfig,
-  setNativeTheme,
-  setupFirewall
-} from '../main/sys/misc'
+import { openUWPTool, resetAppConfig, setNativeTheme, setupFirewall } from '../main/sys/misc'
 import { getRuntimeConfig, getRuntimeConfigStr } from '../main/core/factory'
 import {
   listWebdavBackups,
@@ -93,16 +81,8 @@ import {
   importLocalBackup,
   reinitScheduler
 } from '../main/resolve/backup'
-import { getInterfaces } from '../main/sys/interface'
 import { registerShortcut } from '../main/resolve/shortcut'
-import {
-  applyTheme,
-  fetchThemes,
-  importThemes,
-  readTheme,
-  resolveThemes,
-  writeTheme
-} from '../main/resolve/theme'
+import { applyTheme, fetchThemes, importThemes, resolveThemes } from '../main/resolve/theme'
 import { exportGistAgeSecretKey, generateGistAgeKeyPair, getGistUrl } from '../main/resolve/gistApi'
 import { startMonitor } from '../main/resolve/trafficMonitor'
 import { addProfileUpdater, removeProfileUpdater } from '../main/core/profileUpdater'
@@ -119,9 +99,8 @@ import { getImageDataURL } from '../main/utils/image'
 import { get as httpGet } from '../main/utils/chromeRequest'
 import { getIconDataURL } from '../main/utils/icon'
 import { getAppName } from '../main/utils/appName'
-import { logDir, rulePath } from '../main/utils/dirs'
+import { logDir } from '../main/utils/dirs'
 import { installMihomoCore, getGitHubTags, clearVersionCache } from '../main/utils/github'
-import { atomicWriteFile } from '../main/utils/safeFile'
 import i18next from '../shared/i18n'
 import { closeFloatingWindow, showContextMenu, showFloatingWindow } from './floating-window-shim'
 import {
@@ -182,14 +161,6 @@ async function clearMihomoVersionCache(): Promise<void> {
   clearVersionCache('MetaCubeX', 'mihomo')
 }
 
-async function getRuleStr(id: string): Promise<string> {
-  return await readFile(rulePath(id), 'utf-8')
-}
-
-async function setRuleStr(id: string, str: string): Promise<void> {
-  await atomicWriteFile(rulePath(id), str, { encoding: 'utf8' })
-}
-
 export const asyncHandlers: Record<string, AsyncFn> = {
   mihomoVersion,
   mihomoCloseConnection,
@@ -226,7 +197,6 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   setProfileConfig,
   getCurrentProfileItem,
   getProfileItem,
-  getProfileStr,
   setProfileStr,
   addProfileItem,
   removeProfileItem,
@@ -240,16 +210,10 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   addOverrideItem,
   removeOverrideItem,
   updateOverrideItem,
-  getOverride,
-  setOverride,
-  getFileStr,
-  setFileStr,
   convertMrsRuleset,
   getRuntimeConfig,
   getRuntimeConfigStr,
   getSmartOverrideContent,
-  getRuleStr,
-  setRuleStr,
   restartCore,
   mihomoHotReloadConfig,
   startMonitor,
@@ -283,8 +247,6 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   resolveThemes,
   fetchThemes,
   importThemes,
-  readTheme,
-  writeTheme,
   applyTheme,
   showTrayIcon,
   closeTrayIcon,
@@ -305,7 +267,6 @@ export const asyncHandlers: Record<string, AsyncFn> = {
   fetchIPInfo,
   measureLatency,
   getImageDataURL,
-  readImageFileDataURL,
   getIconDataURL,
   getAppName,
   changeLanguage,
@@ -315,7 +276,6 @@ export const asyncHandlers: Record<string, AsyncFn> = {
 
 export const syncHandlers: Record<string, SyncFn> = {
   resetAppConfig,
-  getInterfaces,
   setNativeTheme,
   updateTrayIconImmediate,
   createHeapSnapshot: () => v8.writeHeapSnapshot(path.join(logDir(), `${Date.now()}.heapsnapshot`))

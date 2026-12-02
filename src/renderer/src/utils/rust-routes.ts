@@ -31,7 +31,18 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   isAlwaysOnTop: { command: 'is_always_on_top', args: noArgs },
   openDevTools: { command: 'open_devtools', args: noArgs },
   relaunchApp: { command: 'relaunch_app', args: noArgs },
-  quitApp: { command: 'quit_app', args: noArgs }
+  quitApp: { command: 'quit_app', args: noArgs },
+  getRuleStr: { command: 'get_rule_str', args: ([id]) => ({ id }) },
+  setRuleStr: { command: 'set_rule_str', args: ([id, str]) => ({ id, str }) },
+  getOverride: { command: 'get_override', args: ([id, ext]) => ({ id, ext }) },
+  setOverride: { command: 'set_override', args: ([id, ext, str]) => ({ id, ext, str }) },
+  getProfileStr: { command: 'get_profile_str', args: ([id]) => ({ id }) },
+  readTheme: { command: 'read_theme', args: ([theme]) => ({ theme }) },
+  writeTheme: { command: 'write_theme', args: ([theme, css]) => ({ theme, css }) },
+  readImageFileDataURL: { command: 'read_image_data_url', args: ([filePath]) => ({ filePath }) },
+  getInterfaces: { command: 'get_interfaces', args: noArgs },
+  getFileStr: { command: 'get_work_file_str', args: ([path]) => ({ path }) },
+  setFileStr: { command: 'set_work_file_str', args: ([path, content]) => ({ path, content }) }
 }
 
 export function resolveRustRoute(channel: string, args: unknown[]): RustRoute | null {

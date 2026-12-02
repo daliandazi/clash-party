@@ -56,4 +56,54 @@ describe('resolveRustRoute', () => {
     expect(resolveRustRoute('toString', [])).toBeNull()
     expect(resolveRustRoute('__proto__', [])).toBeNull()
   })
+
+  it('maps phase 2 file read/write channels', () => {
+    expect(resolveRustRoute('getRuleStr', ['abc'])).toEqual({
+      command: 'get_rule_str',
+      args: { id: 'abc' }
+    })
+    expect(resolveRustRoute('setRuleStr', ['abc', 'rules: []'])).toEqual({
+      command: 'set_rule_str',
+      args: { id: 'abc', str: 'rules: []' }
+    })
+    expect(resolveRustRoute('getOverride', ['abc', 'js'])).toEqual({
+      command: 'get_override',
+      args: { id: 'abc', ext: 'js' }
+    })
+    expect(resolveRustRoute('setOverride', ['abc', 'yaml', 'a: 1'])).toEqual({
+      command: 'set_override',
+      args: { id: 'abc', ext: 'yaml', str: 'a: 1' }
+    })
+    expect(resolveRustRoute('getProfileStr', ['default'])).toEqual({
+      command: 'get_profile_str',
+      args: { id: 'default' }
+    })
+    expect(resolveRustRoute('readTheme', ['default.css'])).toEqual({
+      command: 'read_theme',
+      args: { theme: 'default.css' }
+    })
+    expect(resolveRustRoute('writeTheme', ['default.css', 'body{}'])).toEqual({
+      command: 'write_theme',
+      args: { theme: 'default.css', css: 'body{}' }
+    })
+    expect(resolveRustRoute('readImageFileDataURL', ['/tmp/a.png'])).toEqual({
+      command: 'read_image_data_url',
+      args: { filePath: '/tmp/a.png' }
+    })
+    expect(resolveRustRoute('getFileStr', ['config.yaml'])).toEqual({
+      command: 'get_work_file_str',
+      args: { path: 'config.yaml' }
+    })
+    expect(resolveRustRoute('setFileStr', ['config.yaml', 'x: 1'])).toEqual({
+      command: 'set_work_file_str',
+      args: { path: 'config.yaml', content: 'x: 1' }
+    })
+  })
+
+  it('maps argument-less getInterfaces channel', () => {
+    expect(resolveRustRoute('getInterfaces', [])).toEqual({
+      command: 'get_interfaces',
+      args: {}
+    })
+  })
 })

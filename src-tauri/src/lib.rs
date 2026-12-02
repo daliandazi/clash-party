@@ -1,4 +1,6 @@
 mod commands;
+mod files;
+mod fsutil;
 mod glass;
 mod paths;
 mod sidecar;
@@ -44,6 +46,17 @@ pub fn run() {
             system::pick_files,
             system::open_data_file,
             glass::liquid_glass_enabled,
+            files::get_rule_str,
+            files::set_rule_str,
+            files::get_override,
+            files::set_override,
+            files::get_profile_str,
+            files::read_theme,
+            files::write_theme,
+            files::read_image_data_url,
+            files::get_interfaces,
+            files::get_work_file_str,
+            files::set_work_file_str,
         ])
         .on_window_event(|window, event| {
             // 与 Electron 版一致：关闭主窗口只是隐藏，托盘仍可唤回
