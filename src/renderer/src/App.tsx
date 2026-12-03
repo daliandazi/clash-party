@@ -9,6 +9,7 @@ import UpdaterButton from '@renderer/components/updater/updater-button'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { applyTheme, setNativeTheme, setTitleBarOverlay } from '@renderer/utils/ipc'
 import { platform } from '@renderer/utils/init'
+import { hasMacOverlayTitleBar } from '@renderer/utils/desktop-behavior'
 import type { TitleBarOverlayOptions } from './types/runtime'
 import { useTrafficLogger } from '@renderer/hooks/use-traffic-logger'
 import { createTourDriver, getDriver, startTourIfNeeded } from '@renderer/utils/tour'
@@ -190,7 +191,7 @@ const App: React.FC = () => {
           className="side h-full flex flex-col overflow-hidden"
         >
           <div
-            className={`app-drag shrink-0 z-40 ${!useWindowFrame && platform === 'darwin' ? 'h-11' : platform === 'linux' ? 'h-8' : 'h-2'}`}
+            className={`app-drag shrink-0 z-40 ${hasMacOverlayTitleBar(platform, useWindowFrame) ? 'h-11' : platform === 'linux' ? 'h-8' : 'h-2'}`}
           />
           <div className="sider-section shrink-0">
             <OutboundModeSwitcher />

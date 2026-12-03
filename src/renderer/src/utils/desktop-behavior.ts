@@ -35,3 +35,13 @@ export function applyDesktopBehavior({ maximizeOnDoubleClick = true } = {}): voi
     if (!isEditable(e.target)) e.preventDefault()
   })
 }
+
+/**
+ * macOS 上红绿灯是否叠在网页内容上（需要给它留出顶部空间）。
+ * Electron 版 `useWindowFrame` 表示用系统标题栏，内容在标题栏下方；Tauri 版窗口固定为
+ * `titleBarStyle: Overlay`，这个设置不生效，红绿灯总是叠在内容上。
+ */
+export function hasMacOverlayTitleBar(platform: string, useWindowFrame: boolean): boolean {
+  if (platform !== 'darwin') return false
+  return !useWindowFrame || (typeof window !== 'undefined' && !!window.__TAURI__)
+}

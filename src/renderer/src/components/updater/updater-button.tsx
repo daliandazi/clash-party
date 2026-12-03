@@ -4,6 +4,7 @@ import { checkUpdate, downloadAndInstallUpdate } from '@renderer/utils/ipc'
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { platform } from '@renderer/utils/init'
+import { hasMacOverlayTitleBar } from '@renderer/utils/desktop-behavior'
 import { MdNewReleases } from 'react-icons/md'
 
 const UpdaterModal = lazy(() => import('./updater-modal'))
@@ -67,7 +68,7 @@ const UpdaterButton: React.FC<Props> = (props) => {
         </Button>
       ) : (
         <Button
-          className={`fixed left-21.25 app-nodrag ${!useWindowFrame && platform === 'darwin' ? 'ml-15' : ''}`}
+          className={`fixed left-21.25 app-nodrag ${hasMacOverlayTitleBar(platform, useWindowFrame) ? 'ml-15' : ''}`}
           color="danger"
           size="sm"
           onPress={() => {

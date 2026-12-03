@@ -771,6 +771,10 @@ pub async fn mihomo_upgrade_geo() -> Result<Value, String> {
 }
 
 /// 测速，受并发上限 8 限制。
+fn non_empty(s: Option<String>) -> Option<String> {
+    s.filter(|v| !v.is_empty())
+}
+
 pub async fn mihomo_proxy_delay<R: Runtime>(
     app: &AppHandle<R>,
     proxy: &str,
@@ -779,6 +783,10 @@ pub async fn mihomo_proxy_delay<R: Runtime>(
 ) -> Result<Value, String> {
     let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
     let (test_url, timeout) = get_delay_config(app).await?;
+    // 与 TS 的 `provider ? ... : ...`、`url || testUrl` 一致：空字符串当作未传。
+    // 内核给非 provider 节点的 provider-name 就是 ""，当成 provider 会请求到 404。
+    let provider = non_empty(provider);
+    let url = non_empty(url);
     let path = match &provider {
         Some(p) => format!(
             "/providers/proxies/{}/{}/healthcheck",
@@ -802,7 +810,7 @@ pub async fn mihomo_group_delay<R: Runtime>(
     let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
     let (test_url, timeout) = get_delay_config(app).await?;
     let query = encode_query(&[
-        ("url", url.unwrap_or(test_url)),
+        ("url", non_empty(url).unwrap_or(test_url)),
         ("timeout", timeout.to_string()),
     ]);
     http(
@@ -1371,6 +1379,14 @@ pub async fn get_tray_icon_status_cmd<R: Runtime>(app: AppHandle<R>) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_provider_and_url_are_treated_as_absent() {
+        // 内核给普通节点的 provider-name 是 ""，必须走 /proxies/{name}/delay
+        assert_eq!(non_empty(Some(String::new())), None);
+        assert_eq!(non_empty(None), None);
+        assert_eq!(non_empty(Some("p".into())), Some("p".into()));
+    }
 
     #[test]
     fn encodes_uri_component_like_js() {

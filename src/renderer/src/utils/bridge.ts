@@ -34,9 +34,11 @@ class TauriBridge {
 
   on(channel: string, handler: EventHandler): void {
     if (window.__TAURI__?.event?.listen) {
-      const unlistenPromise = window.__TAURI__.event.listen(channel, (payload) => {
-        // payload 为 null 时 args 为空数组，与 Node WS handler({}, ...args) 一致
-        const args = payload ? [payload] : []
+      const unlistenPromise = window.__TAURI__.event.listen(channel, (event) => {
+        // 回调参数是 Tauri 事件对象 { event, id, payload }，数据在 payload 里。
+        // payload 为 null 时 args 为空数组，与 Electron handler(event, ...args) 一致
+        const payload = event?.payload
+        const args = payload == null ? [] : [payload]
         handler({}, ...args)
       })
       if (!this.tauriEventUnlisteners.has(channel)) {

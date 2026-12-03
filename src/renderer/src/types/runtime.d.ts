@@ -5,7 +5,10 @@ declare global {
         invoke<T>(command: string, args?: unknown): Promise<T>
       }
       event: {
-        listen<T = unknown>(channel: string, handler: (payload: T) => void): Promise<() => void>
+        listen<T = unknown>(
+          channel: string,
+          handler: (event: { event: string; id: number; payload: T }) => void
+        ): Promise<() => void>
       }
       window: {
         getCurrentWindow(): {
