@@ -1,0 +1,1867 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clash Party · 托盘弹窗 Demo</title>
+    <style>
+      :root {
+        --bg: rgba(246, 246, 248, 0.78);
+        --surface: rgba(255, 255, 255, 0.82);
+        --text: #1d1d1f;
+        --text2: #6e6e73;
+        --text3: #a1a1a6;
+        --sep: rgba(60, 60, 67, 0.1);
+        --accent: #0071e3;
+        --green: #28c76f;
+        --orange: #f5a524;
+        --red: #ff3b30;
+        --fill: rgba(118, 118, 128, 0.1);
+        --row-hover: rgba(0, 0, 0, 0.04);
+        --tone: #28c76f;
+        color-scheme: light;
+      }
+      [data-theme='dark'] {
+        --bg: rgba(30, 30, 32, 0.72);
+        --surface: rgba(58, 58, 62, 0.55);
+        --text: #f5f5f7;
+        --text2: #a1a1a6;
+        --text3: #6e6e73;
+        --sep: rgba(255, 255, 255, 0.08);
+        --accent: #2997ff;
+        --fill: rgba(118, 118, 128, 0.22);
+        --row-hover: rgba(255, 255, 255, 0.05);
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+        -webkit-font-smoothing: antialiased;
+        letter-spacing: -0.01em;
+        min-height: 100vh;
+        overflow: hidden;
+        background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="%23f6a7c1"/><stop offset=".45" stop-color="%23a6b8ff"/><stop offset="1" stop-color="%2368d1c9"/></linearGradient><radialGradient id="b" cx=".75" cy=".25" r=".6"><stop offset="0" stop-color="%23ffe5a8" stop-opacity=".9"/><stop offset="1" stop-color="%23ffe5a8" stop-opacity="0"/></radialGradient></defs><rect width="1600" height="1000" fill="url(%23a)"/><rect width="1600" height="1000" fill="url(%23b)"/></svg>')
+          center / cover;
+      }
+      [data-theme='dark'] body {
+        background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="%23241a4a"/><stop offset=".5" stop-color="%23122a4a"/><stop offset="1" stop-color="%230b3a36"/></linearGradient></defs><rect width="1600" height="1000" fill="url(%23a)"/></svg>')
+          center / cover;
+      }
+
+      /* ---------- 模拟菜单栏 ---------- */
+      .menubar {
+        position: fixed;
+        inset: 0 0 auto 0;
+        height: 28px;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 0 14px;
+        font-size: 13px;
+        font-weight: 500;
+        color: #111;
+        z-index: 50;
+        background: rgba(255, 255, 255, 0.55);
+      }
+      [data-theme='dark'] .menubar {
+        color: #fff;
+        background: rgba(0, 0, 0, 0.45);
+      }
+      .menubar .sp {
+        flex: 1;
+      }
+      .menubar .app {
+        font-weight: 700;
+      }
+      .tray-icon {
+        height: 22px;
+        padding: 0 7px;
+        border-radius: 5px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        transition: background 0.15s;
+      }
+      .tray-icon.active {
+        background: rgba(0, 0, 0, 0.14);
+      }
+      [data-theme='dark'] .tray-icon.active {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .tray-icon svg {
+        width: 15px;
+        height: 15px;
+      }
+      .hint {
+        position: fixed;
+        top: 46px;
+        right: 220px;
+        font-size: 12px;
+        color: rgba(0, 0, 0, 0.55);
+      }
+      [data-theme='dark'] .hint {
+        color: rgba(255, 255, 255, 0.6);
+      }
+
+      /* ---------- 弹窗（窗口本体由系统液态玻璃提供，这里模拟） ---------- */
+      .popover {
+        position: fixed;
+        top: 34px;
+        width: 360px;
+        border-radius: 22px;
+        overflow: hidden;
+        z-index: 40;
+        color: var(--text);
+        background: var(--bg);
+        backdrop-filter: blur(20px) saturate(170%);
+        -webkit-backdrop-filter: blur(20px) saturate(170%);
+        box-shadow:
+          0 24px 60px rgba(0, 0, 0, 0.28),
+          0 0 0 0.5px rgba(0, 0, 0, 0.12),
+          inset 0 0.5px 0 rgba(255, 255, 255, 0.6);
+        transform-origin: top center;
+        transition:
+          opacity 0.18s ease,
+          transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+      }
+      [data-theme='dark'] .popover {
+        box-shadow:
+          0 24px 60px rgba(0, 0, 0, 0.55),
+          0 0 0 0.5px rgba(255, 255, 255, 0.12),
+          inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+      }
+      .popover.hidden {
+        opacity: 0;
+        transform: scale(0.96) translateY(-6px);
+        pointer-events: none;
+      }
+      .popover.hidden *,
+      .paused * {
+        animation-play-state: paused !important;
+      }
+
+      /* 网络状况氛围色：两层交叉淡入，比 @property 动画更省 */
+      .tone-layer {
+        position: absolute;
+        inset: 0 0 auto 0;
+        height: 230px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.8s ease;
+      }
+      .tone-layer.on {
+        opacity: 1;
+      }
+      .tone-good {
+        background:
+          radial-gradient(90% 100% at 20% 0%, rgba(52, 211, 120, 0.3), transparent 70%),
+          radial-gradient(80% 100% at 90% 0%, rgba(64, 190, 255, 0.26), transparent 70%);
+      }
+      .tone-mid {
+        background:
+          radial-gradient(90% 100% at 20% 0%, rgba(255, 176, 32, 0.32), transparent 70%),
+          radial-gradient(80% 100% at 90% 0%, rgba(255, 120, 60, 0.24), transparent 70%);
+      }
+      .tone-bad {
+        background:
+          radial-gradient(90% 100% at 20% 0%, rgba(255, 70, 70, 0.3), transparent 70%),
+          radial-gradient(80% 100% at 90% 0%, rgba(255, 80, 150, 0.22), transparent 70%);
+      }
+      .tone-off {
+        background: radial-gradient(90% 100% at 50% 0%, rgba(140, 140, 150, 0.18), transparent 70%);
+      }
+
+      .pv-inner {
+        position: relative;
+        padding: 18px 16px 12px;
+      }
+
+      /* 顶部：开关 + 状态，居中 */
+      .head {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+      .power {
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        border: 0;
+        cursor: pointer;
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--surface);
+        box-shadow:
+          0 10px 26px color-mix(in srgb, var(--tone) 32%, transparent),
+          inset 0 0 0 0.5px var(--sep);
+        transition:
+          transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1),
+          box-shadow 0.8s ease;
+      }
+      .power:active {
+        transform: scale(0.93);
+      }
+      .power svg {
+        width: 26px;
+        height: 26px;
+        stroke: var(--tone);
+        transition: stroke 0.8s ease;
+      }
+      .power::after {
+        content: '';
+        position: absolute;
+        inset: -6px;
+        border-radius: 50%;
+        border: 1.5px solid color-mix(in srgb, var(--tone) 45%, transparent);
+        animation: ring 2.8s ease-out infinite;
+      }
+      .off .power::after {
+        display: none;
+      }
+      .off .power svg {
+        stroke: var(--text3);
+      }
+      @keyframes ring {
+        0% {
+          transform: scale(0.94);
+          opacity: 0.8;
+        }
+        100% {
+          transform: scale(1.3);
+          opacity: 0;
+        }
+      }
+      .state {
+        margin-top: 10px;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+      }
+      .state-sub {
+        margin-top: 1px;
+        font-size: 12px;
+        color: var(--text2);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .seg {
+        margin: 12px auto 0;
+        width: 216px;
+        display: flex;
+        position: relative;
+        border-radius: 9px;
+        padding: 2px;
+        background: var(--fill);
+      }
+      .seg .thumb {
+        position: absolute;
+        top: 2px;
+        bottom: 2px;
+        left: 2px;
+        width: calc((100% - 4px) / 3);
+        border-radius: 7px;
+        background: #fff;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+        transition: transform 0.32s cubic-bezier(0.3, 1.25, 0.5, 1);
+      }
+      [data-theme='dark'] .seg .thumb {
+        background: #636366;
+      }
+      .seg button {
+        flex: 1;
+        position: relative;
+        border: 0;
+        background: none;
+        height: 26px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .seg button.on {
+        font-weight: 600;
+      }
+
+      /* 当前节点：紧凑两行 */
+      .now {
+        margin-top: 14px;
+        border-radius: 16px;
+        padding: 12px 14px 10px;
+        background: var(--surface);
+        box-shadow: inset 0 0 0 0.5px var(--sep);
+        cursor: pointer;
+      }
+      .now-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .now .fl {
+        font-size: 24px;
+      }
+      .now-info {
+        flex: 1;
+        min-width: 0;
+      }
+      .now-label {
+        font-size: 11px;
+        color: var(--text2);
+      }
+      .now-name {
+        font-size: 15px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .big-ms {
+        font-size: 30px;
+        font-weight: 700;
+        letter-spacing: -0.05em;
+        font-variant-numeric: tabular-nums;
+        color: var(--tone);
+        transition: color 0.8s;
+        line-height: 1;
+        text-align: right;
+      }
+      .big-ms small {
+        font-size: 12px;
+        font-weight: 600;
+        margin-left: 2px;
+        letter-spacing: 0;
+      }
+      .q {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--tone);
+        text-align: right;
+        margin-top: 2px;
+        transition: color 0.8s;
+      }
+      .now-row2 {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 8px;
+      }
+      .spark {
+        flex: 1;
+        height: 22px;
+        display: block;
+      }
+      .mini {
+        display: flex;
+        gap: 10px;
+        font-size: 11px;
+        color: var(--text2);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .mini b {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      /* 节点 */
+      .sec-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 14px 2px 8px;
+      }
+      .sec-head h2 {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .pill-btn {
+        border: 0;
+        border-radius: 13px;
+        height: 26px;
+        padding: 0 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        background: var(--fill);
+        color: var(--accent);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .pill-btn svg {
+        width: 12px;
+        height: 12px;
+      }
+      .chips {
+        display: flex;
+        gap: 5px;
+        overflow-x: auto;
+        padding-bottom: 8px;
+        scrollbar-width: none;
+      }
+      .chips::-webkit-scrollbar {
+        display: none;
+      }
+      .chip {
+        flex-shrink: 0;
+        border: 0;
+        border-radius: 12px;
+        height: 24px;
+        padding: 0 9px;
+        font-size: 12px;
+        cursor: pointer;
+        background: var(--surface);
+        box-shadow: inset 0 0 0 0.5px var(--sep);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .chip b {
+        font-weight: 500;
+        color: var(--text3);
+      }
+      .chip.on {
+        background: var(--text);
+        color: var(--bg);
+        box-shadow: none;
+      }
+      [data-theme='dark'] .chip.on {
+        color: #1c1c1e;
+      }
+      .chip.on b {
+        color: inherit;
+        opacity: 0.6;
+      }
+
+      .rg-head {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        padding: 6px 4px 4px;
+      }
+      .rg-head .t {
+        font-size: 11px;
+        font-weight: 650;
+        color: var(--text2);
+      }
+      .rg-head .m {
+        font-size: 11px;
+        color: var(--text3);
+        font-variant-numeric: tabular-nums;
+      }
+      .list {
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--surface);
+        box-shadow: inset 0 0 0 0.5px var(--sep);
+        margin-bottom: 6px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 0 11px;
+        height: 36px;
+        position: relative;
+        cursor: pointer;
+        transition: background 0.12s;
+      }
+      .row:hover {
+        background: var(--row-hover);
+      }
+      .row + .row::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 40px;
+        right: 0;
+        height: 0.5px;
+        background: var(--sep);
+      }
+      .row .f {
+        font-size: 16px;
+        width: 20px;
+        text-align: center;
+      }
+      .row .n {
+        flex: 1;
+        font-size: 13px;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .row .tag {
+        font-size: 9px;
+        font-weight: 700;
+        color: var(--orange);
+        background: color-mix(in srgb, var(--orange) 15%, transparent);
+        border-radius: 4px;
+        padding: 1px 4px;
+        margin-left: 5px;
+        vertical-align: 1px;
+      }
+      .row.sel {
+        background: color-mix(in srgb, var(--tone) 12%, transparent);
+      }
+      .row.sel .n {
+        font-weight: 650;
+      }
+      .row .ms {
+        width: 52px;
+        text-align: right;
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .row .check {
+        width: 14px;
+        display: flex;
+        justify-content: center;
+      }
+      .row .check svg {
+        width: 13px;
+        height: 13px;
+        stroke: var(--tone);
+      }
+      .good {
+        color: var(--green);
+      }
+      .mid {
+        color: var(--orange);
+      }
+      .bad {
+        color: var(--red);
+      }
+      .wait {
+        color: var(--text3);
+      }
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .dot.good {
+        background: var(--green);
+      }
+      .dot.mid {
+        background: var(--orange);
+      }
+      .dot.bad {
+        background: var(--red);
+      }
+      .dot.wait {
+        background: var(--text3);
+      }
+      .shimmer {
+        display: inline-block;
+        width: 30px;
+        height: 8px;
+        border-radius: 4px;
+        background: linear-gradient(
+          90deg,
+          var(--fill),
+          color-mix(in srgb, var(--text3) 45%, transparent),
+          var(--fill)
+        );
+        background-size: 200% 100%;
+        animation: sh 1s linear infinite;
+        vertical-align: middle;
+      }
+      @keyframes sh {
+        from {
+          background-position: 200% 0;
+        }
+        to {
+          background-position: 0 0;
+        }
+      }
+      .note {
+        font-size: 11px;
+        color: var(--text3);
+        padding: 0 4px 8px;
+      }
+
+      /* 底部：订阅 + 二级入口 */
+      .foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 0.5px solid var(--sep);
+      }
+      .sub-mini {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        border-radius: 10px;
+        padding: 4px 6px;
+        margin-left: -6px;
+      }
+      .sub-mini:hover {
+        background: var(--row-hover);
+      }
+      .sub-mini .ring {
+        width: 26px;
+        height: 26px;
+        flex-shrink: 0;
+      }
+      .sub-mini .t {
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .sub-mini .d {
+        font-size: 11px;
+        color: var(--text2);
+        font-variant-numeric: tabular-nums;
+      }
+      .icon-btn {
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        border: 0;
+        background: var(--fill);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        color: var(--text2);
+      }
+      .icon-btn:hover {
+        color: var(--text);
+      }
+      .icon-btn svg {
+        width: 15px;
+        height: 15px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* 二级页面（在弹窗内推入） */
+      .stack {
+        position: absolute;
+        inset: 0;
+        background: var(--bg);
+        transform: translateX(100%);
+        transition: transform 0.32s cubic-bezier(0.2, 0.9, 0.3, 1);
+        z-index: 5;
+        display: flex;
+        flex-direction: column;
+      }
+      /* 二级页面不透出首页：用不透明底色 */
+      .stack {
+        background: #f2f2f5;
+      }
+      [data-theme='dark'] .stack {
+        background: #1e1e20;
+      }
+      .stack .card,
+      .stack .sub-card {
+        background: var(--stack-card, #fff);
+      }
+      [data-theme='dark'] .stack .card,
+      [data-theme='dark'] .stack .sub-card {
+        background: #2c2c2e;
+      }
+      .stack.open {
+        transform: none;
+      }
+      .nav {
+        display: flex;
+        align-items: center;
+        height: 44px;
+        padding: 0 10px;
+        border-bottom: 0.5px solid var(--sep);
+      }
+      .nav .back {
+        border: 0;
+        background: none;
+        color: var(--accent);
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        width: 70px;
+      }
+      .nav .back svg {
+        width: 9px;
+        height: 14px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2.4;
+      }
+      .nav .t {
+        flex: 1;
+        text-align: center;
+        font-size: 14px;
+        font-weight: 650;
+      }
+      .nav .r {
+        width: 70px;
+      }
+      .stack-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 4px 14px 14px;
+      }
+      .group-title {
+        font-size: 11px;
+        color: var(--text2);
+        padding: 12px 12px 5px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+      .card {
+        background: var(--surface);
+        border-radius: 12px;
+        box-shadow: inset 0 0 0 0.5px var(--sep);
+        overflow: hidden;
+      }
+      .cell {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 11px;
+        height: 38px;
+        position: relative;
+        cursor: pointer;
+      }
+      .cell:hover {
+        background: var(--row-hover);
+      }
+      .cell + .cell::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 44px;
+        right: 0;
+        height: 0.5px;
+        background: var(--sep);
+      }
+      .ico {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .ico svg {
+        width: 14px;
+        height: 14px;
+        stroke: #fff;
+        fill: none;
+        stroke-width: 2.1;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .cell .t {
+        flex: 1;
+        font-size: 13px;
+      }
+      .cell .v {
+        font-size: 12px;
+        color: var(--text2);
+        font-variant-numeric: tabular-nums;
+      }
+      .chev {
+        width: 7px;
+        height: 11px;
+        stroke: var(--text3);
+        fill: none;
+        stroke-width: 2;
+      }
+      .switch {
+        width: 38px;
+        height: 23px;
+        border-radius: 12px;
+        background: var(--fill);
+        position: relative;
+        transition: 0.22s;
+        border: 0;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .switch::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 19px;
+        height: 19px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        transition: 0.22s cubic-bezier(0.3, 1.3, 0.5, 1);
+      }
+      .switch.on {
+        background: var(--green);
+      }
+      .switch.on::after {
+        left: 17px;
+      }
+      .sub-card {
+        padding: 12px;
+        border-radius: 14px;
+        background: var(--surface);
+        box-shadow: inset 0 0 0 0.5px var(--sep);
+        margin-top: 10px;
+      }
+      .sub-card.on {
+        box-shadow: inset 0 0 0 1.5px var(--accent);
+      }
+      .sub-card .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 14px;
+        font-weight: 650;
+      }
+      .badge {
+        font-size: 10px;
+        font-weight: 700;
+        color: #fff;
+        background: var(--accent);
+        border-radius: 5px;
+        padding: 2px 5px;
+      }
+      .bar {
+        height: 5px;
+        border-radius: 3px;
+        background: var(--fill);
+        margin: 9px 0 7px;
+        overflow: hidden;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+        background: linear-gradient(90deg, #64d2ff, var(--accent));
+      }
+      .meta {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--text2);
+        font-variant-numeric: tabular-nums;
+      }
+      .quit {
+        margin-top: 14px;
+        width: 100%;
+        height: 34px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--surface);
+        box-shadow: inset 0 0 0 0.5px var(--sep);
+        color: var(--red);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .toast {
+        position: absolute;
+        top: 10px;
+        left: 50%;
+        transform: translate(-50%, -10px);
+        opacity: 0;
+        z-index: 9;
+        padding: 6px 12px;
+        border-radius: 14px;
+        font-size: 12px;
+        font-weight: 600;
+        transition: 0.25s;
+        white-space: nowrap;
+        pointer-events: none;
+        background: var(--surface);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+      }
+      .toast.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+
+      .panel {
+        position: fixed;
+        left: 20px;
+        bottom: 20px;
+        width: 300px;
+        padding: 14px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.92);
+        font-size: 12px;
+        line-height: 1.7;
+        color: #3a3a3c;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+      }
+      [data-theme='dark'] .panel {
+        background: rgba(28, 28, 30, 0.85);
+        color: #d1d1d6;
+      }
+      .panel .btns {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 8px;
+      }
+      .panel button {
+        border: 0;
+        border-radius: 7px;
+        padding: 4px 9px;
+        font-size: 12px;
+        cursor: pointer;
+        background: rgba(120, 120, 128, 0.16);
+      }
+
+      /* 弹窗固定高度，内容区滚动，tab 悬浮在底部 */
+      .popover {
+        height: 620px;
+      }
+      .scroll {
+        position: absolute;
+        inset: 0;
+        overflow-y: auto;
+        padding: 18px 16px 86px;
+        scrollbar-width: none;
+      }
+      .scroll::-webkit-scrollbar {
+        display: none;
+      }
+      .page {
+        display: none;
+      }
+      .page.active {
+        display: block;
+        animation: pageIn 0.28s ease;
+      }
+      @keyframes pageIn {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      .title {
+        font-size: 24px;
+        font-weight: 750;
+        letter-spacing: -0.035em;
+        margin: 4px 2px 12px;
+      }
+
+      .tabbar {
+        position: absolute;
+        left: 50%;
+        bottom: 12px;
+        transform: translateX(-50%);
+        z-index: 6;
+        display: flex;
+        padding: 4px;
+        border-radius: 28px;
+        background: color-mix(in srgb, var(--surface) 70%, transparent);
+        backdrop-filter: blur(24px) saturate(190%);
+        -webkit-backdrop-filter: blur(24px) saturate(190%);
+        box-shadow:
+          0 8px 24px rgba(0, 0, 0, 0.14),
+          inset 0 0 0 0.5px var(--sep),
+          inset 0 0.5px 0 rgba(255, 255, 255, 0.5);
+      }
+      [data-theme='dark'] .tabbar {
+        box-shadow:
+          0 8px 24px rgba(0, 0, 0, 0.45),
+          inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+      }
+      .tab-ind {
+        position: absolute;
+        top: 4px;
+        bottom: 4px;
+        left: 4px;
+        width: 72px;
+        border-radius: 24px;
+        background: color-mix(in srgb, var(--accent) 14%, transparent);
+        transition: transform 0.38s cubic-bezier(0.3, 1.25, 0.5, 1);
+      }
+      .tab {
+        width: 72px;
+        height: 46px;
+        border: 0;
+        background: none;
+        position: relative;
+        cursor: pointer;
+        color: var(--text2);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        font-size: 10px;
+        font-weight: 600;
+        transition: color 0.2s;
+      }
+      .tab svg {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.9;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .tab.on {
+        color: var(--accent);
+      }
+
+      .usage {
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--text2);
+        font-variant-numeric: tabular-nums;
+      }
+      .usage b {
+        font-size: 22px;
+        font-weight: 700;
+        color: var(--text);
+        letter-spacing: -0.04em;
+        margin-right: 2px;
+      }
+      .act {
+        display: flex;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .act button {
+        flex: 1;
+        border: 0;
+        border-radius: 9px;
+        height: 30px;
+        background: var(--fill);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .add {
+        margin-top: 10px;
+        width: 100%;
+        height: 46px;
+        border: 1.5px dashed color-mix(in srgb, var(--text3) 60%, transparent);
+        background: transparent;
+        border-radius: 14px;
+        color: var(--text2);
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .sub-card {
+        margin-top: 0;
+        margin-bottom: 10px;
+      }
+
+      /* ---------- 订阅页 ---------- */
+      .sub-hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding: 8px 0 4px;
+      }
+      .ring-wrap {
+        position: relative;
+        width: 148px;
+        height: 148px;
+      }
+      .ring-lg {
+        width: 100%;
+        height: 100%;
+        transform: rotate(-90deg);
+      }
+      .ring-lg circle {
+        fill: none;
+        stroke-width: 11;
+      }
+      .ring-lg .track {
+        stroke: var(--fill);
+      }
+      .ring-lg .prog {
+        stroke: var(--sub-tone, var(--accent));
+        stroke-linecap: round;
+        stroke-dasharray: 326.7;
+        transition:
+          stroke-dashoffset 0.7s cubic-bezier(0.3, 0.9, 0.3, 1),
+          stroke 0.5s ease;
+      }
+      .ring-center {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+      .rv {
+        font-size: 34px;
+        font-weight: 700;
+        letter-spacing: -0.05em;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      .rv small {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text2);
+        margin-left: 2px;
+        letter-spacing: 0;
+      }
+      .rk {
+        margin-top: 5px;
+        font-size: 11px;
+        color: var(--text2);
+      }
+      .sub-name {
+        margin-top: 12px;
+        font-size: 19px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+      }
+      .sub-meta {
+        margin-top: 2px;
+        font-size: 12px;
+        color: var(--text2);
+        font-variant-numeric: tabular-nums;
+      }
+      .sub-meta.warn {
+        color: var(--orange);
+      }
+      .sub-actions {
+        margin-top: 14px;
+        display: flex;
+        gap: 26px;
+        justify-content: center;
+      }
+      .act-btn {
+        border: 0;
+        background: none;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--text2);
+      }
+      .act-ico {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--accent);
+        background: var(--surface);
+        box-shadow:
+          inset 0 0 0 0.5px var(--sep),
+          0 2px 8px rgba(0, 0, 0, 0.06);
+        transition: transform 0.15s ease;
+      }
+      .act-btn:active .act-ico {
+        transform: scale(0.92);
+      }
+      .act-ico svg {
+        width: 19px;
+        height: 19px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .act-ico.spinning svg {
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .sub-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 12px;
+        height: 54px;
+        position: relative;
+        cursor: pointer;
+        transition: background 0.12s;
+      }
+      .sub-row:hover {
+        background: var(--row-hover);
+      }
+      .sub-row + .sub-row::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 54px;
+        right: 0;
+        height: 0.5px;
+        background: var(--sep);
+      }
+      .sub-tile {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .sub-tile svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.4;
+        stroke-linecap: round;
+      }
+      .sr-info {
+        flex: 1;
+        min-width: 0;
+      }
+      .sr-t {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .sr-d {
+        margin-top: 1px;
+        font-size: 11px;
+        color: var(--text2);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .sr-d .warn {
+        color: var(--orange);
+      }
+      .sub-row .chk {
+        width: 16px;
+        display: flex;
+        justify-content: center;
+      }
+      .sub-row .chk svg {
+        width: 14px;
+        height: 14px;
+        stroke: var(--accent);
+      }
+      .add-row .sub-tile {
+        background: color-mix(in srgb, var(--accent) 14%, transparent);
+        color: var(--accent);
+      }
+      .add-row .sr-t {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="menubar">
+      <span></span><span class="app">Finder</span><span>文件</span><span>编辑</span><span>显示</span
+      ><span>前往</span><span>窗口</span>
+      <span class="sp"></span>
+      <span class="tray-icon active" id="tray" onclick="togglePop()">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+        >
+          <path d="M12 3.5v7" />
+          <path d="M6.4 7.2a7.6 7.6 0 1 0 11.2 0" />
+        </svg>
+        <span id="tray-ms">86ms</span>
+      </span>
+      <span>􀙇</span><span>􀊫</span><span>周三 15:42</span>
+    </div>
+    <div class="hint" id="hint">点菜单栏图标收起 / 展开 · 点弹窗外部收起</div>
+
+    <div class="popover" id="pop">
+      <div class="tone-layer tone-good on" data-t="good"></div>
+      <div class="tone-layer tone-mid" data-t="mid"></div>
+      <div class="tone-layer tone-bad" data-t="bad"></div>
+      <div class="tone-layer tone-off" data-t="off"></div>
+      <div class="toast" id="toast"></div>
+
+      <div class="scroll" id="scroll">
+        <!-- 连接 -->
+        <section class="page active" id="page-0">
+          <div class="head">
+            <button class="power" onclick="togglePower()" aria-label="连接开关">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2.3" stroke-linecap="round">
+                <path d="M12 3.5v7.5" />
+                <path d="M6.4 7.2a7.6 7.6 0 1 0 11.2 0" />
+              </svg>
+            </button>
+            <div class="state" id="state">已连接</div>
+            <div class="state-sub" id="state-sub">规则模式 · 2:14:08</div>
+            <div class="seg">
+              <span class="thumb" id="thumb"></span>
+              <button class="on" onclick="setMode(0)">规则</button>
+              <button onclick="setMode(1)">全局</button>
+              <button onclick="setMode(2)">直连</button>
+            </div>
+          </div>
+
+          <div class="now" onclick="retest()">
+            <div class="now-row">
+              <span class="fl" id="now-flag">🇯🇵</span>
+              <div class="now-info">
+                <div class="now-label" id="now-label">节点选择 · 日本</div>
+                <div class="now-name" id="now-name">E-日本1</div>
+              </div>
+              <div>
+                <div class="big-ms" id="now-ms">86<small>ms</small></div>
+                <div class="q" id="now-q">极佳</div>
+              </div>
+            </div>
+            <div class="now-row2">
+              <svg class="spark" id="spark" viewBox="0 0 200 22" preserveAspectRatio="none"></svg>
+              <div class="mini" id="mini">
+                <span>↑ <b>12.4K</b></span
+                ><span>↓ <b>1.8M</b></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec-head">
+            <h2>节点</h2>
+            <button class="pill-btn" onclick="testAll()">
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg
+              >测速
+            </button>
+          </div>
+          <div class="chips" id="chips"></div>
+          <div id="list"></div>
+        </section>
+
+        <!-- 订阅 -->
+        <section class="page" id="page-1">
+          <div class="sub-hero">
+            <div class="ring-wrap">
+              <svg class="ring-lg" viewBox="0 0 120 120">
+                <circle cx="60" cy="60" r="52" class="track" />
+                <circle cx="60" cy="60" r="52" class="prog" id="sub-prog" />
+              </svg>
+              <div class="ring-center">
+                <div class="rv" id="sub-remain">275<small>GB</small></div>
+                <div class="rk" id="sub-total">剩余 · 共 300 GB</div>
+              </div>
+            </div>
+            <div class="sub-name" id="sub-name">ky</div>
+            <div class="sub-meta" id="sub-meta">85 天后到期 · 2 小时前更新</div>
+            <div class="sub-actions">
+              <button class="act-btn" onclick="updateSub()">
+                <span class="act-ico" id="upd-ico"
+                  ><svg viewBox="0 0 24 24">
+                    <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+                    <path d="M20 4v7h-7" /></svg></span
+                >更新
+              </button>
+              <button class="act-btn" onclick="toast('编辑订阅')">
+                <span class="act-ico"
+                  ><svg viewBox="0 0 24 24"><path d="M14 5l5 5-9 9H5v-5z" /></svg></span
+                >编辑
+              </button>
+              <button class="act-btn" onclick="toast('覆写设置')">
+                <span class="act-ico"
+                  ><svg viewBox="0 0 24 24">
+                    <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+                    <circle cx="16" cy="7" r="2" />
+                    <circle cx="10" cy="17" r="2" /></svg></span
+                >覆写
+              </button>
+            </div>
+          </div>
+          <div class="group-title">全部订阅</div>
+          <div class="card" id="sub-list"></div>
+        </section>
+
+        <!-- 设置 -->
+        <section class="page" id="page-2">
+          <h1 class="title">设置</h1>
+          <div id="set-body"></div>
+        </section>
+      </div>
+
+      <nav class="tabbar" id="tabbar">
+        <span class="tab-ind" id="tab-ind"></span>
+        <button class="tab on" onclick="go(0)">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 3.5v7" />
+            <path d="M6.4 7.2a7.6 7.6 0 1 0 11.2 0" /></svg
+          >连接
+        </button>
+        <button class="tab" onclick="go(1)">
+          <svg viewBox="0 0 24 24">
+            <rect x="4" y="3.5" width="16" height="17" rx="3.5" />
+            <path d="M8 8.5h8M8 12h8M8 15.5h5" /></svg
+          >订阅
+        </button>
+        <button class="tab" onclick="go(2)">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+            <circle cx="16" cy="7" r="2" />
+            <circle cx="10" cy="17" r="2" /></svg
+          >设置
+        </button>
+      </nav>
+    </div>
+
+    <div class="panel">
+      <b>托盘弹窗 Demo</b>（360 × 620）<br />
+      点右上角菜单栏图标展开 / 收起，点弹窗外收起。底部液态玻璃 tab：连接 / 订阅 /
+      设置，内容区滚动，tab 悬浮。菜单栏图标旁显示当前延迟。
+      <div class="btns">
+        <button onclick="pick('E-日本1')">🟢 86 ms</button>
+        <button onclick="pick('S-日本5')">🟠 240 ms</button>
+        <button onclick="pick('E-香港3')">🔴 超时</button>
+        <button onclick="togglePower()">⚪ 断开</button>
+        <button onclick="toggleTheme()">深色 / 浅色</button>
+      </div>
+    </div>
+
+    <script>
+      const REGIONS = [
+        { id: 'hk', name: '香港', flag: '🇭🇰', match: /香港/ },
+        { id: 'jp', name: '日本', flag: '🇯🇵', match: /日本/ },
+        { id: 'us', name: '美国', flag: '🇺🇸', match: /美国/ },
+        { id: 'sg', name: '新加坡', flag: '🇸🇬', match: /新加坡/ },
+        { id: 'tw', name: '台湾', flag: '🇹🇼', match: /台湾/ },
+        { id: 'other', name: '其他', flag: '🌐', match: /./ }
+      ]
+      const RAW = [
+        ['🇭🇰', 'E-香港1', 141],
+        ['🇭🇰', 'E-香港2', 172],
+        ['🇭🇰', 'E-香港3', 0],
+        ['🇭🇰', 'S-香港7', 65],
+        ['🇭🇰', 'S-香港8', 123],
+        ['🇭🇰', 'W-香港13', 148],
+        ['🇭🇰', 'N-香港21', 0],
+        ['🇭🇰', 'N-香港22', 364],
+        ['🇯🇵', 'E-日本1', 86],
+        ['🇯🇵', 'E-日本2', 111],
+        ['🇯🇵', 'E-日本3', 74],
+        ['🇯🇵', 'S-日本5', 240],
+        ['🇯🇵', 'S-日本6', 0],
+        ['🇯🇵', 'W-日本9', 198],
+        ['🇯🇵', 'W-日本10', 144],
+        ['🇺🇸', 'E-美国1', 182],
+        ['🇺🇸', 'E-美国2', 205],
+        ['🇺🇸', 'S-美国3', 0],
+        ['🇺🇸', 'W-美国5', 260],
+        ['🇺🇸', 'N-美国8', 311],
+        ['🇸🇬', 'E-新加坡1', 98],
+        ['🇸🇬', 'E-新加坡2', 0],
+        ['🇸🇬', 'S-新加坡3', 132],
+        ['🇸🇬', 'W-新加坡5', 176],
+        ['🇹🇼', 'E-台湾1', 88],
+        ['🇹🇼', 'E-台湾2', 95],
+        ['🇹🇼', 'S-台湾3', 0],
+        ['🇹🇼', 'W-台湾5', 150],
+        ['🇬🇧', 'E-英国1', 214],
+        ['🇰🇷', 'E-韩国1', 77],
+        ['🇹🇷', 'E-土耳其', 0],
+        ['🇮🇳', 'E-印度', 288],
+        ['🇵🇭', 'E-菲律宾1(5x)', 160]
+      ]
+      const nodes = RAW.map(([flag, full, delay]) => {
+        const mult = (full.match(/\((\d+x)\)/) || [])[1]
+        const name = full.replace(/\(\d+x\)/, '')
+        return {
+          flag,
+          name,
+          delay,
+          mult,
+          region: REGIONS.find((r) => r.match.test(name)).id,
+          testing: false
+        }
+      })
+      const hist = {}
+      nodes.forEach(
+        (n) =>
+          (hist[n.name] = Array.from({ length: 20 }, () =>
+            n.delay ? Math.max(30, Math.round(n.delay * (0.8 + Math.random() * 0.4))) : 0
+          ))
+      )
+      let selected = 'E-日本1',
+        filter = 'all',
+        on = true,
+        mode = 0,
+        popOpen = true
+
+      const cur = () => nodes.find((n) => n.name === selected)
+      const level = (d) => (d === 0 ? 'bad' : d < 150 ? 'good' : d < 300 ? 'mid' : 'bad')
+      const toneKey = (n) => (!on ? 'off' : level(n.delay))
+      const TONE = { good: '#28c76f', mid: '#f5a524', bad: '#ff3b30', off: '#8e8e93' }
+      const QUALITY = (d) =>
+        !on
+          ? '已断开'
+          : d === 0
+            ? '不可用'
+            : d < 100
+              ? '极佳'
+              : d < 150
+                ? '良好'
+                : d < 300
+                  ? '一般'
+                  : '较差'
+      const CHECK =
+        '<svg viewBox="0 0 24 24" fill="none" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+      const byDelay = (a, b) => (a.delay || 1e9) - (b.delay || 1e9)
+      const orderedRegions = () =>
+        [...REGIONS].sort((a, b) => (b.id === cur().region) - (a.id === cur().region))
+
+      function applyTone() {
+        const n = cur(),
+          k = toneKey(n)
+        document
+          .querySelectorAll('.tone-layer')
+          .forEach((l) => l.classList.toggle('on', l.dataset.t === k))
+        const pop = document.getElementById('pop')
+        pop.style.setProperty('--tone', TONE[k])
+        pop.classList.toggle('off', !on)
+        document.getElementById('now-ms').innerHTML = !on
+          ? '—'
+          : n.testing
+            ? '<span class="shimmer"></span>'
+            : n.delay === 0
+              ? '超时'
+              : `${n.delay}<small>ms</small>`
+        document.getElementById('now-q').textContent = n.testing ? '测速中' : QUALITY(n.delay)
+        document.getElementById('tray-ms').textContent = !on ? '' : n.delay ? n.delay + 'ms' : '—'
+        document.getElementById('mini').style.visibility = on ? 'visible' : 'hidden'
+      }
+
+      function renderSpark() {
+        const h = hist[selected],
+          W = 200,
+          H = 22,
+          max = Math.max(...h, 120) * 1.15
+        const pts = h.map((v, i) => [
+          (i / (h.length - 1)) * W,
+          v === 0 ? H - 2 : H - 2 - (v / max) * (H - 5)
+        ])
+        const d = pts
+          .map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1))
+          .join(' ')
+        document.getElementById('spark').innerHTML =
+          `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--tone)" stop-opacity=".25"/><stop offset="1" stop-color="var(--tone)" stop-opacity="0"/></linearGradient></defs>
+    <path d="${d} L${W} ${H} L0 ${H}Z" fill="url(#g)"/><path d="${d}" fill="none" stroke="var(--tone)" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    ${h.map((v, i) => (v === 0 ? `<circle cx="${pts[i][0]}" cy="${H - 2}" r="1.8" fill="var(--red)"/>` : '')).join('')}`
+      }
+
+      function row(n) {
+        const lv = n.testing ? 'wait' : level(n.delay)
+        return `<div class="row ${n.name === selected ? 'sel' : ''}" onclick="pick('${n.name}')">
+    <span class="f">${n.flag}</span><span class="n">${n.name}${n.mult ? `<span class="tag">${n.mult}</span>` : ''}</span>
+    <span class="dot ${lv}"></span>
+    <span class="ms ${lv}">${n.testing ? '<span class="shimmer"></span>' : n.delay === 0 ? '超时' : n.delay + ' ms'}</span>
+    <span class="check">${n.name === selected ? CHECK : ''}</span></div>`
+      }
+
+      function renderList() {
+        const counts = {}
+        nodes.forEach((n) => (counts[n.region] = (counts[n.region] || 0) + (n.delay > 0 ? 1 : 0)))
+        document.getElementById('chips').innerHTML =
+          `<button class="chip ${filter === 'all' ? 'on' : ''}" onclick="setFilter('all')">全部</button>` +
+          orderedRegions()
+            .filter((r) => counts[r.id])
+            .map(
+              (r) =>
+                `<button class="chip ${filter === r.id ? 'on' : ''}" onclick="setFilter('${r.id}')">${r.flag} ${r.name} <b>${counts[r.id]}</b></button>`
+            )
+            .join('')
+        let dead = 0
+        document.getElementById('list').innerHTML =
+          orderedRegions()
+            .filter((r) => filter === 'all' || filter === r.id)
+            .map((r) => {
+              const all = nodes.filter((n) => n.region === r.id)
+              const ok = all
+                .filter((n) => n.delay > 0 || n.testing || n.name === selected)
+                .sort(byDelay)
+              const si = ok.findIndex((n) => n.name === selected)
+              if (si > 0) ok.unshift(ok.splice(si, 1)[0])
+              dead += all.length - ok.length
+              if (!ok.length) return ''
+              const best = ok
+                .filter((n) => n.delay > 0)
+                .reduce((m, n) => Math.min(m, n.delay), Infinity)
+              return `<div class="rg-head"><span class="t">${r.flag} ${r.name}</span><span class="m">${ok.length} 可用${isFinite(best) ? ' · 最快 ' + best + ' ms' : ''}</span></div><div class="list">${ok.map(row).join('')}</div>`
+            })
+            .join('') + (dead ? `<div class="note">${dead} 个超时节点已隐藏</div>` : '')
+      }
+
+      function render() {
+        const n = cur()
+        document.getElementById('now-flag').textContent = n.flag
+        document.getElementById('now-name').textContent = n.name
+        document.getElementById('now-label').textContent =
+          '节点选择 · ' + REGIONS.find((r) => r.id === n.region).name
+        applyTone()
+        renderSpark()
+        renderList()
+      }
+
+      function toast(m) {
+        const t = document.getElementById('toast')
+        t.textContent = m
+        t.classList.add('show')
+        clearTimeout(t._h)
+        t._h = setTimeout(() => t.classList.remove('show'), 1400)
+      }
+      function pick(name) {
+        selected = name
+        if (!on) togglePower()
+        render()
+        toast('已切换到 ' + name)
+      }
+      function setFilter(f) {
+        filter = f
+        render()
+      }
+      function setMode(i) {
+        mode = i
+        document
+          .querySelectorAll('.seg button')
+          .forEach((b, j) => b.classList.toggle('on', j === i))
+        document.getElementById('thumb').style.transform = `translateX(${i * 100}%)`
+        if (on)
+          document.getElementById('state-sub').textContent =
+            ['规则', '全局', '直连'][i] + '模式 · 2:14:08'
+      }
+      function togglePower() {
+        on = !on
+        document.getElementById('state').textContent = on ? '已连接' : '未连接'
+        document.getElementById('state-sub').textContent = on
+          ? ['规则', '全局', '直连'][mode] + '模式 · 2:14:08'
+          : '轻点以连接'
+        render()
+      }
+      function measure(n) {
+        const r = Math.random()
+        n.delay = r < 0.12 ? 0 : Math.round(45 + r * r * 380)
+        hist[n.name].push(n.delay)
+        hist[n.name].shift()
+      }
+      function retest() {
+        const n = cur()
+        n.testing = true
+        render()
+        setTimeout(() => {
+          n.testing = false
+          measure(n)
+          render()
+        }, 600)
+      }
+      function testAll() {
+        const c = cur(),
+          order = [
+            c,
+            ...nodes.filter((n) => n !== c && n.region === c.region),
+            ...nodes.filter((n) => n.region !== c.region)
+          ]
+        order.forEach((n) => (n.testing = true))
+        render()
+        order.forEach((n, i) =>
+          setTimeout(
+            () => {
+              n.testing = false
+              measure(n)
+              render()
+            },
+            300 + i * 50
+          )
+        )
+      }
+      function go(i) {
+        document
+          .querySelectorAll('.page')
+          .forEach((pg, j) => pg.classList.toggle('active', i === j))
+        document.querySelectorAll('.tab').forEach((t, j) => t.classList.toggle('on', i === j))
+        document.getElementById('tab-ind').style.transform = `translateX(${i * 72}px)`
+        document.getElementById('scroll').scrollTop = 0
+      }
+      function togglePop(force) {
+        popOpen = force ?? !popOpen
+        document.getElementById('pop').classList.toggle('hidden', !popOpen)
+        document.getElementById('tray').classList.toggle('active', popOpen)
+      }
+      document.addEventListener('mousedown', (e) => {
+        if (
+          popOpen &&
+          !e.target.closest('#pop') &&
+          !e.target.closest('#tray') &&
+          !e.target.closest('.panel')
+        )
+          togglePop(false)
+      })
+      function toggleTheme() {
+        const d = document.documentElement
+        d.setAttribute('data-theme', d.getAttribute('data-theme') === 'dark' ? 'light' : 'dark')
+      }
+      function placePopover() {
+        // 弹窗水平对齐到托盘图标中心，并限制在屏幕内（实际实现里由 Rust 按图标矩形计算）
+        const r = document.getElementById('tray').getBoundingClientRect()
+        const w = 360,
+          left = Math.min(window.innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2))
+        document.getElementById('pop').style.left = left + 'px'
+        document.getElementById('hint').style.right = window.innerWidth - left + 16 + 'px'
+      }
+      window.addEventListener('resize', placePopover)
+      document.addEventListener('visibilitychange', () =>
+        document.body.classList.toggle('paused', document.hidden)
+      )
+
+      const ICON = {
+        globe:
+          '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4a12 12 0 0 1 0 16M12 4a12 12 0 0 0 0 16"/>',
+        tun: '<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 12h6M12 9v6"/>',
+        dns: '<path d="M5 7h14M5 12h14M5 17h9"/>',
+        sniff: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
+        conn: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
+        log: '<path d="M7 5h10M7 10h10M7 15h6"/><rect x="4" y="3" width="16" height="18" rx="3"/>',
+        chart: '<path d="M5 19V9M10 19V5M15 19v-7M20 19v-4"/>',
+        group:
+          '<circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 11l8-4M8 13l8 4"/>',
+        rule: '<path d="M6 4h12v16H6z"/><path d="M9 9h6M9 13h6"/>',
+        res: '<path d="M4 7l8-4 8 4-8 4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/>',
+        edit: '<path d="M14 5l5 5-9 9H5v-5z"/>',
+        cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+        gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'
+      }
+      const CHEV = '<svg class="chev" viewBox="0 0 7 11"><path d="M1.5 1.5 5.5 5.5 1.5 9.5"/></svg>'
+      const cell = (i, c, t, r) =>
+        `<div class="cell"><span class="ico" style="background:${c}"><svg viewBox="0 0 24 24">${ICON[i]}</svg></span><span class="t">${t}</span>${r}</div>`
+      const sw = (s) =>
+        `<button class="switch ${s ? 'on' : ''}" onclick="event.stopPropagation();this.classList.toggle('on')"></button>`
+      const val = (v) => `${v ? `<span class="v">${v}</span>` : ''}${CHEV}`
+      document.getElementById('set-body').innerHTML =
+        `<div class="group-title">网络</div><div class="card">${cell('globe', '#0a84ff', '系统代理', sw(true))}${cell('tun', '#5e5ce6', '虚拟网卡（TUN）', sw(false))}${cell('dns', '#30b0c7', 'DNS', val('覆写'))}${cell('sniff', '#64d2ff', '嗅探', val('关闭'))}</div>` +
+        `<div class="group-title">活动</div><div class="card">${cell('conn', '#30d158', '连接', val('38'))}${cell('log', '#8e8e93', '日志', val(''))}${cell('chart', '#ff9f0a', '流量统计', val('今日 1.2 GB'))}</div>` +
+        `<div class="group-title">高级</div><div class="card">${cell('group', '#ff375f', '策略组', val('13'))}${cell('rule', '#bf5af2', '规则', val('2520'))}${cell('res', '#ac8e68', '外部资源', val(''))}${cell('edit', '#ff9500', '覆写', val('2'))}${cell('cpu', '#636366', '内核', val('Smart · v1.19'))}</div>` +
+        `<div class="group-title">应用</div><div class="card">${cell('gear', '#8e8e93', '通用', val(''))}</div>` +
+        `<button class="quit">退出 Clash Party</button>`
+
+      // ---------- 订阅 ----------
+      const SUBS = [
+        {
+          name: 'ky',
+          color: '#5e5ce6',
+          remain: 275,
+          total: 300,
+          days: 85,
+          nodes: 95,
+          updated: '2 小时前更新'
+        },
+        {
+          name: '悠兔',
+          color: '#ff9f0a',
+          remain: 147,
+          total: 150,
+          days: 13,
+          nodes: 56,
+          updated: '13 天前更新'
+        }
+      ]
+      let activeSub = 0
+      const RING_C = 2 * Math.PI * 52
+      // 快到期或流量快用完时变橙/红，其余用强调色
+      const subTone = (x) =>
+        x.days <= 3 || x.remain / x.total < 0.1
+          ? 'var(--red)'
+          : x.days <= 14 || x.remain / x.total < 0.2
+            ? 'var(--orange)'
+            : 'var(--accent)'
+      const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>'
+      function renderSubs() {
+        const x = SUBS[activeSub]
+        document.getElementById('page-1').style.setProperty('--sub-tone', subTone(x))
+        document.getElementById('sub-prog').style.strokeDashoffset =
+          RING_C * (1 - x.remain / x.total)
+        document.getElementById('sub-remain').innerHTML = `${x.remain}<small>GB</small>`
+        document.getElementById('sub-total').textContent = `剩余 · 共 ${x.total} GB`
+        document.getElementById('sub-name').textContent = x.name
+        const meta = document.getElementById('sub-meta')
+        meta.textContent = `${x.days} 天后到期 · ${x.updated}`
+        meta.classList.toggle('warn', x.days <= 14)
+        document.getElementById('sub-list').innerHTML =
+          SUBS.map(
+            (s2, i) => `<div class="sub-row" onclick="pickSub(${i})">
+      <span class="sub-tile" style="background:${s2.color}">${s2.name.slice(0, 1).toUpperCase()}</span>
+      <div class="sr-info"><div class="sr-t">${s2.name}</div>
+        <div class="sr-d">${s2.remain} GB 剩余 · <span class="${s2.days <= 14 ? 'warn' : ''}">${s2.days} 天后到期</span> · ${s2.nodes} 个节点</div></div>
+      <span class="chk">${i === activeSub ? CHECK : ''}</span></div>`
+          ).join('') +
+          `<div class="sub-row add-row" onclick="toast('粘贴订阅链接或拖入配置文件')"><span class="sub-tile">${PLUS}</span>
+      <div class="sr-info"><div class="sr-t">添加订阅</div><div class="sr-d">粘贴链接或导入配置文件</div></div></div>`
+      }
+      function pickSub(i) {
+        if (i === activeSub) return
+        activeSub = i
+        renderSubs()
+        toast('已切换到 ' + SUBS[i].name)
+      }
+      function updateSub() {
+        const ico = document.getElementById('upd-ico')
+        if (ico.classList.contains('spinning')) return
+        ico.classList.add('spinning')
+        setTimeout(() => {
+          ico.classList.remove('spinning')
+          SUBS[activeSub].updated = '刚刚更新'
+          renderSubs()
+          toast(`${SUBS[activeSub].name} 已更新 · ${SUBS[activeSub].nodes} 个节点`)
+        }, 1200)
+      }
+
+      const p = new URLSearchParams(location.search)
+      if (p.get('sub')) activeSub = +p.get('sub')
+      if (p.get('theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark')
+      if (p.get('node')) selected = p.get('node')
+      render()
+      renderSubs()
+      placePopover()
+      if (p.get('tab')) go(+p.get('tab'))
+    </script>
+  </body>
+</html>
