@@ -991,6 +991,45 @@ pub fn should_emit_batch_progress(
 /// 节流发射 `delayBatchProgress` 事件，最后发 `done: true`。返回全部结果。
 ///
 /// `names` 由前端按「当前节点、同地区、其余」的顺序传入；这里保持该顺序。
+/// 组内节点名 → provider 名（只收录非空 provider-name）。查询失败时返回空表，按普通节点测速。
+async fn provider_names_by_proxy<R: Runtime>(
+    app: &AppHandle<R>,
+    group: &str,
+) -> std::collections::HashMap<String, String> {
+    let groups = mihomo_groups(app, true).await.unwrap_or(Value::Null);
+    provider_map_for_group(&groups, group)
+}
+
+/// 纯函数：从 mihomo_groups 结果里取指定组的 节点名 → provider-name。
+pub fn provider_map_for_group(
+    groups: &Value,
+    group: &str,
+) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let Some(g) = groups.as_array().and_then(|a| {
+        a.iter()
+            .find(|g| g.get("name").and_then(|n| n.as_str()) == Some(group))
+    }) else {
+        return out;
+    };
+    for p in g
+        .get("all")
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten()
+    {
+        if let (Some(name), Some(provider)) = (
+            p.get("name").and_then(|v| v.as_str()),
+            p.get("provider-name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty()),
+        ) {
+            out.insert(name.to_string(), provider.to_string());
+        }
+    }
+    out
+}
+
 pub async fn mihomo_group_delay_batch<R: Runtime>(
     app: &AppHandle<R>,
     group: &str,
@@ -999,6 +1038,10 @@ pub async fn mihomo_group_delay_batch<R: Runtime>(
 ) -> Result<Value, String> {
     let (test_url, timeout) = get_delay_config(app).await?;
     let test_url = non_empty(url).unwrap_or(test_url);
+
+    // 来自 proxy-provider 的节点必须走 /providers/proxies/{p}/{name}/healthcheck，
+    // 否则 /proxies/{name}/delay 会 404、显示成超时。前端只传节点名，这里查一次 provider。
+    let providers = std::sync::Arc::new(provider_names_by_proxy(app, group).await);
 
     let results = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
     let last_emit = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
@@ -1010,15 +1053,11 @@ pub async fn mihomo_group_delay_batch<R: Runtime>(
         let results = results.clone();
         let last_emit = last_emit.clone();
         let test_url = test_url_owned.clone();
+        let providers = providers.clone();
         async move {
             let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
-            let single = proxy_delay_request(
-                &name,
-                test_url.clone(),
-                timeout,
-                non_empty(Some(String::new())),
-            )
-            .await;
+            let provider = providers.get(&name).cloned();
+            let single = proxy_delay_request(&name, test_url.clone(), timeout, provider).await;
             let delay = single
                 .as_ref()
                 .ok()
@@ -1674,6 +1713,24 @@ pub async fn get_tray_icon_status_cmd<R: Runtime>(app: AppHandle<R>) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_delay_uses_provider_for_provider_nodes_only() {
+        let groups = json!([
+            { "name": "G", "all": [
+                { "name": "sub-jp", "provider-name": "sub" },
+                { "name": "plain", "provider-name": "" },
+                { "name": "DIRECT" }
+            ]},
+            { "name": "Other", "all": [{ "name": "x", "provider-name": "p2" }] }
+        ]);
+        let map = provider_map_for_group(&groups, "G");
+        assert_eq!(map.get("sub-jp").map(String::as_str), Some("sub"));
+        assert!(!map.contains_key("plain"));
+        assert!(!map.contains_key("DIRECT"));
+        assert!(!map.contains_key("x"));
+        assert!(provider_map_for_group(&groups, "missing").is_empty());
+    }
 
     #[test]
     fn empty_provider_and_url_are_treated_as_absent() {

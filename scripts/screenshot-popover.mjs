@@ -37,6 +37,8 @@ for (const c of cases) {
     CHROME,
     [
       '--headless=new',
+      // 等颜色过渡（0.8 s）和 mock 数据加载完再截图
+      '--virtual-time-budget=4000',
       '--disable-gpu',
       '--hide-scrollbars',
       '--window-size=360,620',

@@ -2,11 +2,19 @@ import React, { memo, useCallback } from 'react'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import {
+  checkAutoRun,
+  checkMihomoCorePermissions,
+  enableAutoRun,
   navigateMainWindow,
   quitApp,
+  restartAsAdmin,
+  showErrorDialog,
+  showTunPermissionDialog,
   triggerSysProxy,
   updateTrayIconImmediate
 } from '@renderer/utils/ipc'
+import { invoke as ipcInvoke, send as ipcSend } from '@renderer/utils/bridge'
+import { platform } from '@renderer/utils/init'
 import { SettingsGlyph, ChevronIcon } from '../components/icons'
 
 interface CellProps {
@@ -61,22 +69,47 @@ const SettingsTab: React.FC = () => {
     try {
       await patchAppConfig({ sysProxy: { enable } })
       await triggerSysProxy(enable)
+      ipcSend('updateFloatingWindow')
+      ipcSend('updateTrayMenu')
     } catch (e) {
+      await patchAppConfig({ sysProxy: { enable: !enable } })
+      updateTrayIconImmediate(!enable, tunEnabled)
       console.error('[popover] sysproxy failed', e)
     }
   }, [sysProxyEnabled, tunEnabled, patchAppConfig])
 
+  // 与侧栏 TUN 开关同一流程：先确认内核权限（macOS 自动申请授权，Windows 提示以管理员重启），
+  // 没权限时开 TUN 内核会启动失败，必须先处理
   const toggleTun = useCallback(async () => {
     const enable = !tunEnabled
     updateTrayIconImmediate(sysProxyEnabled, enable)
     try {
       if (enable) {
+        const hasPermissions = await checkMihomoCorePermissions().catch(() => true)
+        if (!hasPermissions) {
+          if (platform === 'win32') {
+            if (await showTunPermissionDialog()) await restartAsAdmin()
+            updateTrayIconImmediate(sysProxyEnabled, false)
+            return
+          }
+          try {
+            await ipcInvoke('requestTunPermissions')
+          } catch (e) {
+            await showErrorDialog('虚拟网卡授权失败', String(e))
+            updateTrayIconImmediate(sysProxyEnabled, false)
+            return
+          }
+        }
         await patchControledMihomoConfig({ tun: { enable }, dns: { enable: true } })
+        if (await checkAutoRun().catch(() => false)) await enableAutoRun()
       } else {
         await patchControledMihomoConfig({ tun: { enable } })
       }
+      ipcSend('updateFloatingWindow')
+      ipcSend('updateTrayMenu')
     } catch (e) {
       console.error('[popover] tun failed', e)
+      updateTrayIconImmediate(sysProxyEnabled, tunEnabled)
     }
   }, [tunEnabled, sysProxyEnabled, patchControledMihomoConfig])
 

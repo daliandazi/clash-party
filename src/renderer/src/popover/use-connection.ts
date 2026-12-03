@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { on as ipcOn, removeListener as ipcRemoveListener } from '@renderer/utils/bridge'
+import {
+  on as ipcOn,
+  removeListener as ipcRemoveListener,
+  send as ipcSend
+} from '@renderer/utils/bridge'
 import {
   coreUptimeSecs,
   getDelayHistory,
   mihomoChangeProxy,
+  mihomoCloseAllConnections,
   mihomoGroupDelayBatch,
   mihomoGroupsCompact,
   patchControledMihomoConfig,
-  triggerSysProxy
+  patchMihomoConfig,
+  triggerSysProxy,
+  updateTrayIcon
 } from '@renderer/utils/ipc'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
@@ -110,9 +117,20 @@ export function usePopoverConnection(): PopoverConnection {
   }, [])
 
   useEffect(() => {
-    loadGroups()
-    ipcOn('groupsUpdated', loadGroups)
-    return () => ipcRemoveListener('groupsUpdated', loadGroups)
+    void loadGroups()
+    const reload = (): void => {
+      void loadGroups()
+    }
+    // 每次弹窗打开都刷新一次：弹窗隐藏期间内核、订阅可能已经变化
+    const onVisible = (_e: unknown, visible: unknown): void => {
+      if (visible !== false) reload()
+    }
+    ipcOn('groupsUpdated', reload)
+    ipcOn('popoverVisibility', onVisible)
+    return () => {
+      ipcRemoveListener('groupsUpdated', reload)
+      ipcRemoveListener('popoverVisibility', onVisible)
+    }
   }, [loadGroups])
 
   // 延迟历史（当前节点）。
@@ -173,6 +191,9 @@ export function usePopoverConnection(): PopoverConnection {
       try {
         await patchAppConfig({ sysProxy: { enable: on } })
         await triggerSysProxy(on)
+        // 与侧栏系统代理开关一致：同步托盘菜单和悬浮窗
+        ipcSend('updateTrayMenu')
+        ipcSend('updateFloatingWindow')
       } catch (e) {
         await patchAppConfig({ sysProxy: { enable: previous } })
         console.error('[popover] sysproxy failed', e)
@@ -181,13 +202,24 @@ export function usePopoverConnection(): PopoverConnection {
     [connected, patchAppConfig]
   )
 
-  const switchMode = useCallback(async (m: OutboundMode) => {
-    try {
-      await patchControledMihomoConfig({ mode: m })
-    } catch (e) {
-      console.error('[popover] switch mode failed', e)
-    }
-  }, [])
+  const autoCloseConnection = appConfig?.autoCloseConnection ?? true
+
+  // 与侧栏模式切换一致：写配置 + 改运行中的内核 + 按设置关闭旧连接 + 刷新托盘
+  const switchMode = useCallback(
+    async (m: OutboundMode) => {
+      try {
+        await patchControledMihomoConfig({ mode: m })
+        await patchMihomoConfig({ mode: m })
+        if (autoCloseConnection) await mihomoCloseAllConnections()
+        await loadGroups()
+        ipcSend('updateTrayMenu')
+        await updateTrayIcon()
+      } catch (e) {
+        console.error('[popover] switch mode failed', e)
+      }
+    },
+    [autoCloseConnection, loadGroups]
+  )
 
   const applyDelay = useCallback((results: Record<string, number>, done?: boolean) => {
     setDelayMap((prev) => ({ ...prev, ...results }))
@@ -201,6 +233,10 @@ export function usePopoverConnection(): PopoverConnection {
       // 选中组节点本身时的实际切换目标由 Rust 处理；这里只切主组。
       try {
         await mihomoChangeProxy(primary.name, name)
+        // 与节点页一致：切换节点后按设置关闭旧连接，让应用立刻走新节点
+        if (autoCloseConnection) await mihomoCloseAllConnections()
+        await loadGroups()
+        ipcSend('updateTrayMenu')
       } catch (e) {
         console.error('[popover] change proxy failed', e)
       }
@@ -212,7 +248,7 @@ export function usePopoverConnection(): PopoverConnection {
         /* ignore */
       }
     },
-    [primary]
+    [primary, autoCloseConnection, loadGroups]
   )
 
   const retestCurrent = useCallback(async () => {

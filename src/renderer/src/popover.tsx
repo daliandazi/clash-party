@@ -6,6 +6,7 @@ import PopoverErrorBoundary from './popover/popover-error-boundary'
 import { AppConfigProvider } from './hooks/use-app-config'
 import { ControledMihomoConfigProvider } from './hooks/use-controled-mihomo-config'
 import { ProfileConfigProvider } from './hooks/use-profile-config'
+import { init } from './utils/init'
 
 const isMock = import.meta.env.DEV || new URLSearchParams(window.location.search).has('mock')
 
@@ -14,6 +15,8 @@ async function bootstrap(): Promise<void> {
     const { setupMockBridge } = await import('./popover/dev-mock')
     setupMockBridge()
   }
+  // platform / version 等全局信息（TUN 授权流程按平台分支）
+  await init().catch(() => {})
 
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
