@@ -1591,9 +1591,10 @@ mod real_core_tests {
     }
 
     /// 等内核 API 就绪（socket 文件出现即可），最多 10s。
+    /// 等内核真正能处理请求：socket 文件出现后内核可能还没开始 accept，只看文件会偶发失败。
     async fn wait_for_socket(sock: &std::path::Path) -> bool {
         for _ in 0..200 {
-            if sock.exists() {
+            if sock.exists() && tokio::net::UnixStream::connect(sock).await.is_ok() {
                 return true;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
