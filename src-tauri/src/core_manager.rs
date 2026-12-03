@@ -488,11 +488,30 @@ async fn prepare_core(
         crate::config::mihomo::get_controled_mihomo_config_impl(app, false),
     )?;
 
-    let core = app_config
+    let mut core = app_config
         .get("core")
         .and_then(|v| v.as_str())
         .unwrap_or("mihomo")
         .to_string();
+
+    // Smart 内核不随安装包分发，首次使用时下载。
+    // 失败时切回标准内核：运行中切换（重启）报错并保留旧内核；启动时直接用标准内核起，避免没有代理可用。
+    if paths::DOWNLOADED_CORES.contains(&core.as_str())
+        && !paths::core_path(&core).exists()
+        && let Err(e) = crate::github::download_smart_core().await
+    {
+        log::error!("Smart core download failed: {e}");
+        crate::config::app::patch_app_config_impl(
+            app,
+            serde_json::json!({ "core": "mihomo", "enableSmartCore": false }),
+        )
+        .await?;
+        crate::events::emit_config_event(app.clone(), "appConfigUpdated".into());
+        if has_core_process() {
+            return Err(format!("Smart 内核下载失败，已切回 mihomo 内核：{e}"));
+        }
+        core = "mihomo".to_string();
+    }
     let auto_set_dns = app_config
         .get("autoSetDNS")
         .and_then(|v| v.as_bool())

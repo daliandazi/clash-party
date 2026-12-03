@@ -38,7 +38,7 @@
     "build:linux:dev": "pnpm run prepare:dev && electron-vite build && electron-builder --publish never --linux",
     "dev:fe": "vite --config vite.config.ts",
     "build:fe": "vite build --config vite.config.ts",
-    "build:sidecar": "cp extra/sidecar/mihomo src-tauri/sidecar/mihomo-aarch64-apple-darwin && cp extra/sidecar/mihomo-smart src-tauri/sidecar/mihomo-smart-aarch64-apple-darwin && chmod +x src-tauri/sidecar/*-aarch64-apple-darwin",
+    "build:sidecar": "cp extra/sidecar/mihomo src-tauri/sidecar/mihomo-aarch64-apple-darwin && chmod +x src-tauri/sidecar/*-aarch64-apple-darwin",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },

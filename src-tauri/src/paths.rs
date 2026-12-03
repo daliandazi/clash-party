@@ -9,6 +9,23 @@ pub fn data_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
+static DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// 在 setup 里记录数据目录，供不持有 AppHandle 的路径函数（如 `core_path`）使用。
+pub fn init_data_dir<R: Runtime>(app: &AppHandle<R>) {
+    if let Ok(d) = data_dir(app) {
+        let _ = DATA_DIR.set(d);
+    }
+}
+
+/// 按需下载的内核（Smart 内核不随安装包分发）。
+pub const DOWNLOADED_CORES: [&str; 1] = ["mihomo-smart"];
+
+/// 按需下载的内核所在目录：`data/cores`。
+pub fn downloaded_core_dir() -> Option<PathBuf> {
+    DATA_DIR.get().map(|d| d.join("cores"))
+}
+
 /// data_dir 下的一个子路径（按文件名拼接）。
 pub fn data_dir_join(data_dir: &Path, name: &str) -> PathBuf {
     data_dir.join(name)
@@ -79,7 +96,16 @@ pub fn core_path(core: &str) -> PathBuf {
     } else {
         ""
     };
-    core_dir().join(format!("{core}{exe}"))
+    let file = format!("{core}{exe}");
+    let bundled = core_dir().join(&file);
+    // Smart 内核不打包：安装包里没有时用数据目录里下载的那份（dev 模式 extra/sidecar 里仍有）
+    if DOWNLOADED_CORES.contains(&core)
+        && !bundled.exists()
+        && let Some(dir) = downloaded_core_dir()
+    {
+        return dir.join(file);
+    }
+    bundled
 }
 
 /// 资源目录：打包时为 `Contents/Resources`，dev 模式为项目根 `extra`。

@@ -263,6 +263,99 @@ async fn run_migrations<R: Runtime>(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// 从 Electron 版导入配置
+// ---------------------------------------------------------------------------
+
+/// Electron 版的数据目录名（`app.getPath('userData')`，即 package.json 的 name）。
+const LEGACY_DIR_NAME: &str = "mihomo-party";
+/// 用户数据：配置文件与订阅/覆写/规则/主题目录。缓存、Cookies 等 Chromium 目录不导入。
+const LEGACY_FILES: [&str; 4] = [
+    "config.yaml",
+    "mihomo.yaml",
+    "profile.yaml",
+    "override.yaml",
+];
+const LEGACY_DIRS: [&str; 4] = ["profiles", "override", "rules", "themes"];
+
+fn modified(path: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// 两边都有配置时以较新的 `config.yaml` 为准；新目录还没有配置时直接导入。
+fn should_import_legacy(legacy: &std::path::Path, current: &std::path::Path) -> bool {
+    let Some(legacy_time) = modified(&legacy.join("config.yaml")) else {
+        return false;
+    };
+    match modified(&current.join("config.yaml")) {
+        Some(current_time) => legacy_time > current_time,
+        None => true,
+    }
+}
+
+fn copy_dir_recursive(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        let ty = entry.file_type()?;
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else if ty.is_file() {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// 把当前目录里将被覆盖的文件挪到 `backup-<时间戳>/`，再复制 Electron 版的数据。
+/// 只复制不删除旧目录，仍可回到 Electron 版。
+fn import_legacy(legacy: &std::path::Path, current: &std::path::Path) -> std::io::Result<()> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let backup = current.join(format!("backup-{stamp}"));
+    let names = LEGACY_FILES.iter().chain(LEGACY_DIRS.iter());
+    for name in names.clone() {
+        let existing = current.join(name);
+        if existing.exists() {
+            std::fs::create_dir_all(&backup)?;
+            std::fs::rename(&existing, backup.join(name))?;
+        }
+    }
+    for name in names {
+        let src = legacy.join(name);
+        let dst = current.join(name);
+        if src.is_dir() {
+            copy_dir_recursive(&src, &dst)?;
+        } else if src.is_file() {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+/// 启动时（读取任何配置之前）调用：Electron 版配置较新则导入。
+pub fn import_electron_config_if_newer<R: Runtime>(app: &AppHandle<R>) {
+    use tauri::Manager;
+    let (Ok(current), Ok(config_root)) = (data_dir(app), app.path().config_dir()) else {
+        return;
+    };
+    let legacy = config_root.join(LEGACY_DIR_NAME);
+    if legacy == current || !should_import_legacy(&legacy, &current) {
+        return;
+    }
+    if let Err(e) = std::fs::create_dir_all(&current) {
+        log::error!("create data dir failed: {e}");
+        return;
+    }
+    match import_legacy(&legacy, &current) {
+        Ok(()) => log::info!("Imported Electron config from {}", legacy.display()),
+        Err(e) => log::error!("Import Electron config failed: {e}"),
+    }
+}
+
 /// `initBasic`：建目录 → 写默认配置 → 迁移。幂等（目录/文件已存在则跳过）。
 pub async fn init_basic<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let dir = data_dir(app)?;
@@ -277,6 +370,63 @@ mod tests {
 
     fn tmp_dir() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    fn touch(path: &std::path::Path, content: &str, secs_ago: u64) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+        let t = std::time::SystemTime::now() - std::time::Duration::from_secs(secs_ago);
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+    }
+
+    #[test]
+    fn imports_only_when_legacy_config_is_newer() {
+        let legacy = tmp_dir();
+        let current = tmp_dir();
+        assert!(!should_import_legacy(legacy.path(), current.path()));
+        touch(&legacy.path().join("config.yaml"), "a", 100);
+        assert!(should_import_legacy(legacy.path(), current.path()));
+        touch(&current.path().join("config.yaml"), "b", 10);
+        assert!(!should_import_legacy(legacy.path(), current.path()));
+        touch(&current.path().join("config.yaml"), "b", 1000);
+        assert!(should_import_legacy(legacy.path(), current.path()));
+    }
+
+    #[test]
+    fn import_backs_up_current_and_copies_user_data_only() {
+        let legacy = tmp_dir();
+        let current = tmp_dir();
+        touch(&legacy.path().join("config.yaml"), "legacy", 0);
+        touch(&legacy.path().join("profiles/p1.yaml"), "p1", 0);
+        touch(&legacy.path().join("Cache/x"), "cache", 0);
+        touch(&current.path().join("config.yaml"), "old", 0);
+        touch(&current.path().join("profiles/old.yaml"), "old", 0);
+
+        import_legacy(legacy.path(), current.path()).unwrap();
+
+        let read = |p: &str| std::fs::read_to_string(current.path().join(p)).unwrap();
+        assert_eq!(read("config.yaml"), "legacy");
+        assert_eq!(read("profiles/p1.yaml"), "p1");
+        assert!(!current.path().join("profiles/old.yaml").exists());
+        assert!(!current.path().join("Cache").exists());
+        let backup = std::fs::read_dir(current.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .find(|e| e.file_name().to_string_lossy().starts_with("backup-"))
+            .unwrap()
+            .path();
+        assert_eq!(
+            std::fs::read_to_string(backup.join("config.yaml")).unwrap(),
+            "old"
+        );
+        assert!(backup.join("profiles/old.yaml").exists());
+        // 旧目录保持不动
+        assert!(legacy.path().join("config.yaml").exists());
     }
 
     #[test]

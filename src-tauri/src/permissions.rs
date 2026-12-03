@@ -56,14 +56,16 @@ pub fn validate_core_path(core_path: &Path) -> Result<(), String> {
         return Err("Invalid core path: contains dangerous characters".into());
     }
 
-    let expected_dir = paths::core_dir();
-    // 规范化比较：路径必须在 expected_dir 内或等于 expected_dir（与 TS 的 startsWith 一致）
+    // 规范化比较：路径必须在内核目录（或按需下载的内核目录）内（与 TS 的 startsWith 一致）
     let normalized = normalize_path(core_path);
-    let expected = normalize_path(&expected_dir);
-    if normalized != expected && !normalized.starts_with(&expected) {
-        return Err("Invalid core path: not in expected directory".into());
+    let allowed = std::iter::once(paths::core_dir()).chain(paths::downloaded_core_dir());
+    for dir in allowed {
+        let expected = normalize_path(&dir);
+        if normalized == expected || normalized.starts_with(&expected) {
+            return Ok(());
+        }
     }
-    Ok(())
+    Err("Invalid core path: not in expected directory".into())
 }
 
 fn normalize_path(p: &Path) -> PathBuf {

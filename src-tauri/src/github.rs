@@ -186,6 +186,87 @@ async fn try_download(urls: &[String], timeout: u64) -> Result<Vec<u8>, String> 
     ))
 }
 
+// ---------------------------------------------------------------------------
+// Smart 内核按需下载（不随安装包分发）
+// ---------------------------------------------------------------------------
+
+const SMART_RELEASE_PREFIX: &str =
+    "https://github.com/vernesong/mihomo/releases/download/Prerelease-Alpha";
+
+/// 与 `scripts/prepare.mjs` 的 `MIHOMO_SMART_MAP` 一致。
+const SMART_PLATFORM_MAP: [(&str, &str); 7] = [
+    ("win32-x64", "mihomo-windows-amd64-v2-go120"),
+    ("win32-ia32", "mihomo-windows-386-go120"),
+    ("win32-arm64", "mihomo-windows-arm64"),
+    ("darwin-x64", "mihomo-darwin-amd64-v2-go120"),
+    ("darwin-arm64", "mihomo-darwin-arm64"),
+    ("linux-x64", "mihomo-linux-amd64-v2-go120"),
+    ("linux-arm64", "mihomo-linux-arm64"),
+];
+
+/// 串行化下载，避免启动和切换同时触发时重复下载、互相覆盖。
+static SMART_DOWNLOAD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn smart_asset_name(platform_key: &str) -> Option<&'static str> {
+    SMART_PLATFORM_MAP
+        .iter()
+        .find(|(k, _)| *k == platform_key)
+        .map(|(_, v)| *v)
+}
+
+fn smart_download_url(name: &str, version: &str, is_win: bool) -> String {
+    let ext = if is_win { "zip" } else { "gz" };
+    format!("{SMART_RELEASE_PREFIX}/{name}-{version}.{ext}")
+}
+
+/// 下载 Smart 内核到 `data/cores/mihomo-smart`；已存在时直接返回。
+pub async fn download_smart_core() -> Result<(), String> {
+    let _guard = SMART_DOWNLOAD_LOCK.lock().await;
+    let Some(dir) = paths::downloaded_core_dir() else {
+        return Err("data dir not initialized".into());
+    };
+    let is_win = platform() == "win32";
+    let target_file = format!("mihomo-smart{}", if is_win { ".exe" } else { "" });
+    let target = dir.join(&target_file);
+    if target.exists() {
+        return Ok(());
+    }
+
+    let key = format!("{}-{}", platform(), arch());
+    let name = smart_asset_name(&key).ok_or_else(|| format!("Unsupported platform \"{key}\""))?;
+
+    let version_urls = build_download_urls(&format!("{SMART_RELEASE_PREFIX}/version.txt"), "");
+    let version_bytes = try_download(&version_urls, 15).await?;
+    let version = String::from_utf8_lossy(&version_bytes).trim().to_string();
+    if version.is_empty() || version.contains(['/', '\\', ' ']) {
+        return Err(format!("invalid smart core version: {version:?}"));
+    }
+    log::info!("Downloading smart core {version}");
+
+    let urls = build_download_urls(&smart_download_url(name, &version, is_win), "");
+    // 压缩包约 20 MB，镜像慢时 30 秒不够
+    let bytes = try_download(&urls, 300).await?;
+
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| format!("create {} failed: {e}", dir.display()))?;
+    let temp = dir.join(format!("temp-smart.{}", if is_win { "zip" } else { "gz" }));
+    let exe_file = format!("{name}{}", if is_win { ".exe" } else { "" });
+    let (dir2, temp2, target2) = (dir.clone(), temp.clone(), target.clone());
+    let result = tokio::task::spawn_blocking(move || {
+        std::fs::write(&temp2, &bytes).map_err(|e| e.to_string())?;
+        let r = extract_core(&temp2, &dir2, &exe_file, &target_file, &target2, is_win);
+        cleanup_temp_file(&temp2);
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if result.is_err() {
+        cleanup_temp_file(&temp);
+    }
+    result
+}
+
 /// 清理临时文件（失败仅告警）。
 fn cleanup_temp_file(path: &Path) {
     if path.exists()
@@ -355,6 +436,24 @@ mod tests {
             build_download_urls(url, ""),
             build_download_urls(url, "auto")
         );
+    }
+
+    #[test]
+    fn smart_asset_matches_prepare_script() {
+        assert_eq!(
+            smart_asset_name("darwin-arm64"),
+            Some("mihomo-darwin-arm64")
+        );
+        assert_eq!(
+            smart_asset_name("win32-x64"),
+            Some("mihomo-windows-amd64-v2-go120")
+        );
+        assert_eq!(smart_asset_name("freebsd-x64"), None);
+        assert_eq!(
+            smart_download_url("mihomo-darwin-arm64", "alpha-smart-4624551", false),
+            "https://github.com/vernesong/mihomo/releases/download/Prerelease-Alpha/mihomo-darwin-arm64-alpha-smart-4624551.gz"
+        );
+        assert!(smart_download_url("mihomo-windows-arm64", "v1", true).ends_with(".zip"));
     }
 
     #[test]

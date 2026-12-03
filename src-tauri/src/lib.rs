@@ -246,6 +246,9 @@ pub fn run() {
         .setup(|app| {
             let app_handle = app.handle().clone();
             events::set_app_handle(&app_handle);
+            paths::init_data_dir(&app_handle);
+            // 必须在托盘等读取配置之前：Electron 版配置较新时导入
+            crate::init::import_electron_config_if_newer(&app_handle);
             tray::setup_tray(&app_handle)?;
 
             if let Some(w) = app.get_webview_window("main") {
