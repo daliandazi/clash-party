@@ -28,6 +28,7 @@ mod merge;
 mod mihomo_api;
 mod misc;
 mod network;
+mod network_watch;
 mod pac;
 mod paths;
 mod permissions;
@@ -346,6 +347,9 @@ pub fn run() {
 
             // L3：resume 检测（墙钟跳变启发式，近似 powerMonitor.on('resume')）。
             runtime_health::start_resume_watcher();
+
+            // 网络切换（换 Wi-Fi / 断网重连）后内核可能还绑着旧网卡，探测不通就重启内核
+            network_watch::start(app_handle.clone());
 
             let app_for_fallback = app_handle.clone();
             tauri::async_runtime::spawn(async move {

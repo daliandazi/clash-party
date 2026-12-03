@@ -803,6 +803,11 @@ pub async fn mihomo_upgrade_geo() -> Result<Value, String> {
 }
 
 /// 测速，受并发上限 8 限制。
+/// 网络切换后探测内核出站：测内置的 DIRECT 出站，不经过测速并发限制，也不写延迟缓存。
+pub async fn probe_direct_delay(url: &str, timeout_ms: u64) -> Result<Value, String> {
+    proxy_delay_request("DIRECT", url.to_string(), timeout_ms, None).await
+}
+
 fn non_empty(s: Option<String>) -> Option<String> {
     s.filter(|v| !v.is_empty())
 }
