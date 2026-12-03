@@ -35,6 +35,8 @@ struct ManagerState {
     phase: Phase,
     restarting: bool,
     cancel_startup: Option<Arc<tokio::sync::Notify>>,
+    /// 内核 API 就绪的时间戳（`complete_core_startup` 记录，用于 uptime）。
+    ready_at: Option<std::time::Instant>,
 }
 
 impl ManagerState {
@@ -44,6 +46,7 @@ impl ManagerState {
             phase: Phase::Ready,
             restarting: false,
             cancel_startup: None,
+            ready_at: None,
         }
     }
 }
@@ -130,6 +133,24 @@ fn set_cancel_startup(n: Option<Arc<tokio::sync::Notify>>) {
     if let Ok(mut s) = STATE.lock() {
         s.cancel_startup = n;
     }
+}
+
+/// 记录内核就绪时间（API 就绪时调用）。
+fn mark_core_ready() {
+    if let Ok(mut s) = STATE.lock() {
+        s.ready_at = Some(std::time::Instant::now());
+    }
+}
+
+/// 内核就绪后的秒数（未就绪返回 None）。纯计算逻辑便于测试。
+pub fn uptime_secs_since(ready_at: Option<std::time::Instant>) -> Option<u64> {
+    ready_at.map(|t| t.elapsed().as_secs())
+}
+
+/// `core_uptime_secs`：内核就绪后的秒数。
+pub fn core_uptime_secs() -> Option<u64> {
+    let ready_at = STATE.lock().ok().and_then(|s| s.ready_at);
+    uptime_secs_since(ready_at)
 }
 
 fn current_child_pid() -> Option<u32> {
@@ -944,6 +965,7 @@ async fn start_api_streams() {
 }
 
 fn complete_core_startup(app: &tauri::AppHandle, log_level: &str) {
+    mark_core_ready();
     crate::events::notify(app, "groupsUpdated");
     crate::events::notify(app, "rulesUpdated");
     // 运行时配置同步到 Gist（已迁到 Rust），并 patch log-level（对照 TS）。
@@ -1453,6 +1475,12 @@ pub fn has_core_process_cmd() -> bool {
     has_core_process()
 }
 
+/// `coreUptimeSecs` channel：内核就绪后的秒数（未就绪 None）。
+#[tauri::command]
+pub fn core_uptime_secs_cmd() -> Option<u64> {
+    core_uptime_secs()
+}
+
 // ---------------------------------------------------------------------------
 // 测试辅助（纯逻辑）
 // ---------------------------------------------------------------------------
@@ -1527,6 +1555,13 @@ mod tests {
         assert!(!should_auto_restart(Phase::ShuttingDown, false));
         assert!(!should_auto_restart(Phase::Blocked, false));
         assert!(!should_auto_restart(Phase::Initializing, false));
+    }
+
+    #[test]
+    fn core_uptime_returns_none_before_ready() {
+        assert_eq!(uptime_secs_since(None), None);
+        let now = std::time::Instant::now();
+        assert_eq!(uptime_secs_since(Some(now)), Some(0));
     }
 
     #[test]

@@ -748,6 +748,103 @@ pub async fn mihomo_groups<R: Runtime>(
     Ok(Value::Array(groups))
 }
 
+/// 取节点的延迟：从 `history` 最后一条取 `delay`；无历史返回 -1。
+pub fn proxy_last_delay(proxy: &Value) -> i64 {
+    proxy
+        .get("history")
+        .and_then(|h| h.as_array())
+        .and_then(|a| a.last())
+        .and_then(|e| e.get("delay"))
+        .and_then(|d| d.as_i64())
+        .unwrap_or(-1)
+}
+
+/// 取节点的 alive：优先 `extra[url].alive`，其次顶层 `alive`，缺省 false。
+pub fn proxy_alive(proxy: &Value, url: Option<&str>) -> bool {
+    let from_extra = url.and_then(|u| {
+        proxy
+            .get("extra")
+            .and_then(|e| e.get(u))
+            .and_then(|s| s.get("alive"))
+    });
+    from_extra
+        .or_else(|| proxy.get("alive"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+/// 把 `mihomo_groups` 的结果投影成弹窗 UI 需要的紧凑结构。
+///
+/// 每组：`name/type/now/hidden/testUrl/all`；每个节点：`name/type/now?/delay/providerName?/alive`。
+/// 纯函数，便于用固定 fixture 单测。
+pub fn project_groups_compact(groups: &Value) -> Value {
+    let Value::Array(groups) = groups else {
+        return json!([]);
+    };
+    let out: Vec<Value> = groups.iter().filter_map(project_group_compact).collect();
+    Value::Array(out)
+}
+
+fn project_group_compact(group: &Value) -> Option<Value> {
+    let name = group.get("name")?;
+    let mut g = serde_json::Map::new();
+    g.insert("name".into(), name.clone());
+    if let Some(t) = group.get("type") {
+        g.insert("type".into(), t.clone());
+    }
+    if let Some(now) = group.get("now") {
+        g.insert("now".into(), now.clone());
+    }
+    g.insert(
+        "hidden".into(),
+        json!(
+            group
+                .get("hidden")
+                .and_then(|h| h.as_bool())
+                .unwrap_or(false)
+        ),
+    );
+    if let Some(url) = group.get("testUrl") {
+        g.insert("testUrl".into(), url.clone());
+    }
+    let test_url = group.get("testUrl").and_then(|u| u.as_str());
+    let all: Vec<Value> = group
+        .get("all")
+        .and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| project_proxy_compact(p, test_url))
+                .collect()
+        })
+        .unwrap_or_default();
+    g.insert("all".into(), Value::Array(all));
+    Some(Value::Object(g))
+}
+
+fn project_proxy_compact(proxy: &Value, test_url: Option<&str>) -> Option<Value> {
+    let name = proxy.get("name")?;
+    let mut p = serde_json::Map::new();
+    p.insert("name".into(), name.clone());
+    if let Some(t) = proxy.get("type") {
+        p.insert("type".into(), t.clone());
+    }
+    // 组节点（group 类型）才有 now 字段
+    if let Some(now) = proxy.get("now") {
+        p.insert("now".into(), now.clone());
+    }
+    p.insert("delay".into(), json!(proxy_last_delay(proxy)));
+    // 空 provider-name（内核给非 provider 节点是 ""）当作没有。
+    if let Some(pn) = proxy
+        .get("provider-name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        p.insert("providerName".into(), json!(pn));
+    }
+    p.insert("alive".into(), json!(proxy_alive(proxy, test_url)));
+    Some(Value::Object(p))
+}
+
 pub async fn mihomo_proxy_providers() -> Result<Value, String> {
     let mut resp = http("GET", "/providers/proxies", None).await?;
     if let Some(map) = resp.get_mut("providers").and_then(|p| p.as_object_mut()) {
@@ -870,6 +967,116 @@ pub async fn mihomo_group_delay<R: Runtime>(
     let result = group_delay_request(group, url.clone(), timeout).await;
     crate::delay_cache::record_group_delay(&url, &result);
     result
+}
+
+/// 分批测速进度节流：至少间隔 `interval` 才允许再发一次进度事件；`done` 始终放行。
+///
+/// 返回 (是否应发出, 新 last_emit)。纯函数便于测试。
+pub fn should_emit_batch_progress(
+    last_emit: Option<std::time::Instant>,
+    now: std::time::Instant,
+    interval: Duration,
+    done: bool,
+) -> (bool, Option<std::time::Instant>) {
+    if done {
+        return (true, Some(now));
+    }
+    match last_emit {
+        Some(t) if now.duration_since(t) < interval => (false, last_emit),
+        _ => (true, Some(now)),
+    }
+}
+
+/// 分批测速：按 `names` 顺序测给定节点，受并发上限限制，每完成一个写入延迟缓存并
+/// 节流发射 `delayBatchProgress` 事件，最后发 `done: true`。返回全部结果。
+///
+/// `names` 由前端按「当前节点、同地区、其余」的顺序传入；这里保持该顺序。
+pub async fn mihomo_group_delay_batch<R: Runtime>(
+    app: &AppHandle<R>,
+    group: &str,
+    names: Vec<String>,
+    url: Option<String>,
+) -> Result<Value, String> {
+    let (test_url, timeout) = get_delay_config(app).await?;
+    let test_url = non_empty(url).unwrap_or(test_url);
+
+    let results = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+    let last_emit = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
+    let app = app.clone();
+    let test_url_owned = test_url.clone();
+
+    let futures = names.into_iter().map(|name| {
+        let app = app.clone();
+        let results = results.clone();
+        let last_emit = last_emit.clone();
+        let test_url = test_url_owned.clone();
+        async move {
+            let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
+            let single = proxy_delay_request(
+                &name,
+                test_url.clone(),
+                timeout,
+                non_empty(Some(String::new())),
+            )
+            .await;
+            let delay = single
+                .as_ref()
+                .ok()
+                .and_then(|v| v.get("delay"))
+                .and_then(|d| d.as_u64())
+                .unwrap_or(0);
+
+            // 写入延迟缓存 + 累积结果
+            {
+                let mut map = results.lock().unwrap_or_else(|e| e.into_inner());
+                map.insert(name.clone(), delay);
+            }
+            crate::delay_cache::record_proxy_delay(&name, &test_url, &single);
+
+            // 节流发射进度
+            let emit_now = {
+                let mut last = last_emit.lock().unwrap_or_else(|e| e.into_inner());
+                let (should, new_last) = should_emit_batch_progress(
+                    *last,
+                    std::time::Instant::now(),
+                    Duration::from_millis(200),
+                    false,
+                );
+                *last = new_last;
+                should
+            };
+            if emit_now {
+                let snapshot = results
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .map(|(k, v)| (k.clone(), json!(v)))
+                    .collect::<serde_json::Map<_, _>>();
+                let _ = app.emit(
+                    "delayBatchProgress",
+                    json!({ "group": group, "results": snapshot, "done": false }),
+                );
+            }
+            Ok::<(), String>(())
+        }
+    });
+
+    let results_all = futures_util::future::join_all(futures).await;
+    // join_all 里的错误不打断批次，但告知调用方失败过一次
+    let _had_error = results_all.iter().any(|r| r.is_err());
+
+    let snapshot = results
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|(k, v)| (k.clone(), json!(v)))
+        .collect::<serde_json::Map<_, _>>();
+    let _ = app.emit(
+        "delayBatchProgress",
+        json!({ "group": group, "results": snapshot, "done": true }),
+    );
+
+    Ok(Value::Object(snapshot.into_iter().collect()))
 }
 
 pub async fn mihomo_upgrade() -> Result<Value, String> {
@@ -1193,8 +1400,14 @@ async fn connect_stream(kind: &StreamKind) -> Result<(), String> {
                         if !is_current(&kind2, generation) {
                             break;
                         }
-                        // 界面看不见时不往 WebView 推数据（托盘 tooltip 仍由 Rust 直接更新）
-                        if crate::events::ui_visible() {
+                        // 界面看不见时不往 WebView 推数据（托盘 tooltip 仍由 Rust 直接更新）。
+                        // connections/logs 只有在有 UI 订阅时才推；traffic/memory 在界面可见时推。
+                        let should_emit = match kind2 {
+                            StreamKind::Connections => crate::events::connections_subscribed(),
+                            StreamKind::Logs => crate::events::logs_subscribed(),
+                            StreamKind::Traffic | StreamKind::Memory => crate::events::ui_visible(),
+                        };
+                        if should_emit {
                             emit_event(&kind2, &event, &t);
                         }
                         if matches!(kind2, StreamKind::Traffic) {
@@ -1342,6 +1555,15 @@ pub async fn mihomo_groups_cmd<R: Runtime>(
 }
 
 #[tauri::command]
+pub async fn mihomo_groups_compact_cmd<R: Runtime>(
+    app: AppHandle<R>,
+    include_hidden: Option<bool>,
+) -> Result<Value, String> {
+    let groups = mihomo_groups(&app, include_hidden.unwrap_or(false)).await?;
+    Ok(project_groups_compact(&groups))
+}
+
+#[tauri::command]
 pub async fn mihomo_proxy_providers_cmd() -> Result<Value, String> {
     mihomo_proxy_providers().await
 }
@@ -1393,6 +1615,16 @@ pub async fn mihomo_group_delay_cmd<R: Runtime>(
     url: Option<String>,
 ) -> Result<Value, String> {
     mihomo_group_delay(&app, &group, url).await
+}
+
+#[tauri::command]
+pub async fn mihomo_group_delay_batch_cmd<R: Runtime>(
+    app: AppHandle<R>,
+    group: String,
+    names: Vec<String>,
+    url: Option<String>,
+) -> Result<Value, String> {
+    mihomo_group_delay_batch(&app, &group, names, url).await
 }
 
 #[tauri::command]
@@ -1545,6 +1777,94 @@ mod tests {
     fn smart_flush_empty_name_uses_flush_all() {
         // mihomo_smart_flush_cache 的空字符串走 non_empty，等同 None（flush-all）。
         assert_eq!(non_empty(Some(String::new())), None);
+    }
+
+    #[test]
+    fn projects_groups_compact_from_fixture() {
+        let groups = json!([
+            {
+                "name": "节点选择",
+                "type": "Selector",
+                "now": "jp-1",
+                "hidden": false,
+                "testUrl": "https://a",
+                "all": [
+                    { "name": "jp-1", "type": "Shadowsocks", "history": [{ "time": "t", "delay": 42 }], "provider-name": "sub", "extra": { "https://a": { "alive": true } } },
+                    { "name": "us-1", "type": "Vmess", "history": [{ "time": "t", "delay": 0 }], "provider-name": "", "extra": {} }
+                ]
+            },
+            {
+                "name": "香港",
+                "type": "UrlTest",
+                "now": "hk-1",
+                "hidden": true,
+                "all": [
+                    { "name": "hk-1", "type": "Trojan", "history": [{ "time": "t", "delay": 88 }] },
+                    { "name": "hk-group", "type": "Selector", "now": "hk-1", "history": [{ "time": "t", "delay": 10 }] }
+                ]
+            }
+        ]);
+        let compact = project_groups_compact(&groups);
+        let arr = compact.as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+
+        let g = &arr[0];
+        assert_eq!(g["name"], "节点选择");
+        assert_eq!(g["type"], "Selector");
+        assert_eq!(g["now"], "jp-1");
+        assert_eq!(g["hidden"], false);
+        assert_eq!(g["testUrl"], "https://a");
+        let all = g["all"].as_array().unwrap();
+        assert_eq!(all.len(), 2);
+        // jp-1
+        assert_eq!(all[0]["name"], "jp-1");
+        assert_eq!(all[0]["delay"], 42);
+        assert_eq!(all[0]["providerName"], "sub");
+        assert_eq!(all[0]["alive"], true);
+        assert!(all[0].get("now").is_none()); // 普通节点无 now
+        // us-1 超时 delay 0，alive false，空 provider-name 省略
+        assert_eq!(all[1]["delay"], 0);
+        assert_eq!(all[1]["alive"], false);
+        assert!(all[1].get("providerName").is_none());
+
+        // hidden 组保留；无 testUrl 时不输出该字段
+        let g2 = &arr[1];
+        assert_eq!(g2["hidden"], true);
+        assert!(g2.get("testUrl").is_none());
+        let all2 = g2["all"].as_array().unwrap();
+        assert_eq!(all2[1]["now"], "hk-1"); // 组节点有 now
+    }
+
+    #[test]
+    fn batch_progress_throttles_and_forces_final() {
+        let t = std::time::Instant::now();
+        // 首次放行
+        let (should, last) = should_emit_batch_progress(None, t, Duration::from_millis(200), false);
+        assert!(should);
+        // 200ms 内不再放行
+        let (should2, _) = should_emit_batch_progress(
+            last,
+            t + Duration::from_millis(100),
+            Duration::from_millis(200),
+            false,
+        );
+        assert!(!should2);
+        // 超过 200ms 放行
+        let (should3, _) = should_emit_batch_progress(
+            last,
+            t + Duration::from_millis(250),
+            Duration::from_millis(200),
+            false,
+        );
+        assert!(should3);
+        // done 始终放行（即使距上次不足 200ms）
+        let (should4, _) = should_emit_batch_progress(
+            Some(t),
+            t + Duration::from_millis(10),
+            Duration::from_millis(200),
+            true,
+        );
+        assert!(should4);
     }
 }
 

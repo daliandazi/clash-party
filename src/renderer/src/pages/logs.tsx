@@ -7,6 +7,7 @@ import { IoLocationSharp } from 'react-icons/io5'
 import { CgTrash } from 'react-icons/cg'
 import { useTranslation } from 'react-i18next'
 import { includesIgnoreCase } from '@renderer/utils/includes'
+import { useStreamSubscription } from '@renderer/hooks/use-stream-subscription'
 import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 const LOGS_FILTER_KEY = 'logs-filter'
@@ -56,6 +57,9 @@ const Logs: React.FC = () => {
     return localStorage.getItem(LOGS_FILTER_KEY) || ''
   })
   const [trace, setTrace] = useState(true)
+
+  // 只有页面挂载时才让 Rust 推送 logs 流（卸载即退订）
+  useStreamSubscription('logs')
 
   const virtuosoRef = useRef<VirtuosoHandle>(null)
 

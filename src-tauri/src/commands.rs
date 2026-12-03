@@ -18,6 +18,7 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+    crate::events::set_window_visible(MAIN, true);
     // useDockIcon == false 时：显示主窗口时恢复 Dock（仅 macOS）。
     restore_dock_visibility(app);
 }
@@ -76,7 +77,9 @@ pub fn show_main_window<R: Runtime>(app: AppHandle<R>) {
 
 #[tauri::command]
 pub fn hide_main_window<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    main_window(&app)?.hide().map_err(|e| e.to_string())
+    main_window(&app)?.hide().map_err(|e| e.to_string())?;
+    crate::events::set_window_visible(MAIN, false);
+    Ok(())
 }
 
 #[tauri::command]
@@ -98,6 +101,7 @@ fn trigger_main<R: Runtime>(app: &AppHandle<R>, force: Option<bool>) -> Result<(
     let visible = w.is_visible().unwrap_or(false);
     if should_hide(force.unwrap_or(false), &behavior, visible) {
         w.hide().map_err(|e| e.to_string())?;
+        crate::events::set_window_visible(MAIN, false);
         hide_dock_if_configured(app);
         Ok(())
     } else {

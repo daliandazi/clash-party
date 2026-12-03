@@ -105,6 +105,10 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
     command: 'mihomo_groups_cmd',
     args: ([includeHidden]) => ({ includeHidden })
   },
+  mihomoGroupsCompact: {
+    command: 'mihomo_groups_compact_cmd',
+    args: ([includeHidden]) => ({ includeHidden })
+  },
   mihomoProxyProviders: { command: 'mihomo_proxy_providers_cmd', args: noArgs },
   mihomoUpdateProxyProviders: {
     command: 'mihomo_update_proxy_providers_cmd',
@@ -130,6 +134,19 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   mihomoGroupDelay: {
     command: 'mihomo_group_delay_cmd',
     args: ([group, url]) => ({ group, url })
+  },
+  mihomoGroupDelayBatch: {
+    command: 'mihomo_group_delay_batch_cmd',
+    args: ([group, names, url]) => ({ group, names, url })
+  },
+  getDelayHistory: {
+    command: 'get_delay_history',
+    args: ([names]) => ({ names })
+  },
+  coreUptimeSecs: { command: 'core_uptime_secs_cmd', args: noArgs },
+  setStreamSubscription: {
+    command: 'set_stream_subscription',
+    args: ([kind, active]) => ({ kind, active })
   },
   patchMihomoConfig: { command: 'patch_mihomo_config_cmd', args: ([patch]) => ({ patch }) },
   mihomoSmartGroupWeights: {

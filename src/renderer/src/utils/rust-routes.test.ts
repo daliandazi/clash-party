@@ -272,6 +272,14 @@ describe('resolveRustRoute', () => {
       command: 'mihomo_groups_cmd',
       args: { includeHidden: true }
     })
+    expect(resolveRustRoute('mihomoGroupsCompact', [])).toEqual({
+      command: 'mihomo_groups_compact_cmd',
+      args: { includeHidden: undefined }
+    })
+    expect(resolveRustRoute('mihomoGroupsCompact', [true])).toEqual({
+      command: 'mihomo_groups_compact_cmd',
+      args: { includeHidden: true }
+    })
     expect(resolveRustRoute('mihomoProxyProviders', [])).toEqual({
       command: 'mihomo_proxy_providers_cmd',
       args: {}
@@ -315,6 +323,26 @@ describe('resolveRustRoute', () => {
     expect(resolveRustRoute('mihomoGroupDelay', ['g'])).toEqual({
       command: 'mihomo_group_delay_cmd',
       args: { group: 'g', url: undefined }
+    })
+    expect(resolveRustRoute('mihomoGroupDelayBatch', ['g', ['a', 'b']])).toEqual({
+      command: 'mihomo_group_delay_batch_cmd',
+      args: { group: 'g', names: ['a', 'b'], url: undefined }
+    })
+    expect(resolveRustRoute('mihomoGroupDelayBatch', ['g', ['a'], 'http://x'])).toEqual({
+      command: 'mihomo_group_delay_batch_cmd',
+      args: { group: 'g', names: ['a'], url: 'http://x' }
+    })
+    expect(resolveRustRoute('getDelayHistory', [['a', 'b']])).toEqual({
+      command: 'get_delay_history',
+      args: { names: ['a', 'b'] }
+    })
+    expect(resolveRustRoute('coreUptimeSecs', [])).toEqual({
+      command: 'core_uptime_secs_cmd',
+      args: {}
+    })
+    expect(resolveRustRoute('setStreamSubscription', ['connections', true])).toEqual({
+      command: 'set_stream_subscription',
+      args: { kind: 'connections', active: true }
     })
     expect(resolveRustRoute('patchMihomoConfig', [{ mode: 'global' }])).toEqual({
       command: 'patch_mihomo_config_cmd',

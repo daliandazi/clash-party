@@ -156,6 +156,7 @@ pub fn run() {
             mihomo_api::mihomo_rules_disable_cmd,
             mihomo_api::mihomo_proxies_cmd,
             mihomo_api::mihomo_groups_cmd,
+            mihomo_api::mihomo_groups_compact_cmd,
             mihomo_api::mihomo_proxy_providers_cmd,
             mihomo_api::mihomo_update_proxy_providers_cmd,
             mihomo_api::mihomo_rule_providers_cmd,
@@ -165,6 +166,7 @@ pub fn run() {
             mihomo_api::mihomo_upgrade_geo_cmd,
             mihomo_api::mihomo_proxy_delay_cmd,
             mihomo_api::mihomo_group_delay_cmd,
+            mihomo_api::mihomo_group_delay_batch_cmd,
             mihomo_api::mihomo_upgrade_cmd,
             mihomo_api::mihomo_upgrade_ui_cmd,
             mihomo_api::mihomo_hot_reload_config_cmd,
@@ -178,6 +180,7 @@ pub fn run() {
             factory::get_runtime_config_str_cmd,
             core_manager::restart_core_cmd,
             core_manager::has_core_process_cmd,
+            core_manager::core_uptime_secs_cmd,
             core_manager::quit_without_core_cmd,
             profile_updater::add_profile_updater_cmd,
             profile_updater::remove_profile_updater_cmd,
@@ -236,6 +239,8 @@ pub fn run() {
             system_handlers::create_heap_snapshot_cmd,
             system_handlers::start_monitor_cmd,
             events::emit_config_event,
+            events::set_stream_subscription,
+            delay_cache::get_delay_history,
         ])
         .on_window_event(|window, event| {
             // 与 Electron 版一致：关闭主窗口只是隐藏，托盘仍可唤回
@@ -244,6 +249,7 @@ pub fn run() {
             {
                 api.prevent_close();
                 let _ = window.hide();
+                crate::events::set_window_visible("main", false);
                 commands::hide_dock_if_configured(window.app_handle());
             }
         })

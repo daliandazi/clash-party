@@ -40,6 +40,7 @@ import { saveIconToCache, getIconFromCache } from '@renderer/utils/icon-cache'
 import { cropAndPadTransparent } from '@renderer/utils/image'
 import { platform } from '@renderer/utils/init'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
+import { useStreamSubscription } from '@renderer/hooks/use-stream-subscription'
 import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 let cachedConnections: IMihomoConnectionDetail[] = []
@@ -71,6 +72,9 @@ function putCappedRecord<T>(
 const Connections: React.FC = () => {
   const { t } = useTranslation()
   const { controledMihomoConfig } = useControledMihomoConfig()
+
+  // 只有页面挂载时才让 Rust 推送 connections 流（卸载即退订）
+  useStreamSubscription('connections')
   const { 'find-process-mode': findProcessMode = 'always' } = controledMihomoConfig || {}
   const [filter, setFilter] = useState(() => localStorage.getItem(CONNECTIONS_FILTER_KEY) || '')
   const { appConfig, patchAppConfig } = useAppConfig()

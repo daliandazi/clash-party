@@ -116,7 +116,7 @@ pub fn hide<R: Runtime>(app: &AppHandle<R>) {
         let _ = w.hide();
         mark_hidden();
         let _ = app.emit_to(POPOVER, "popoverVisibility", false);
-        crate::events::set_ui_visible(false);
+        crate::events::set_window_visible(POPOVER, false);
     }
 }
 
@@ -147,7 +147,7 @@ pub fn show_at<R: Runtime>(app: &AppHandle<R>, icon: PxRect) {
     let _ = w.show();
     let _ = w.set_focus();
     let _ = app.emit_to(POPOVER, "popoverVisibility", true);
-    crate::events::set_ui_visible(true);
+    crate::events::set_window_visible(POPOVER, true);
 }
 
 /// 托盘点击：可见则收起，否则（排除刚失焦收起的情况）打开。

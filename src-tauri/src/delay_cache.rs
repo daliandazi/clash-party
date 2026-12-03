@@ -5,13 +5,13 @@
 //! 这里记录每个节点最近一次测速结果（按测试 URL 区分），内核返回的节点没有历史时补回去。
 //! 只保存在进程内存里，退出 app 后清空。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
 /// 单条测速记录，与内核 `history` 元素格式一致。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct DelayEntry {
     pub time: String,
     pub delay: u64,
@@ -23,19 +23,48 @@ impl DelayEntry {
     }
 }
 
-/// 节点名 → (测试 URL → 最近一次结果)。
+/// 每个节点保留的历史条数上限（环形缓冲）。
+pub const HISTORY_LIMIT: usize = 20;
+
+/// 节点名 → (测试 URL → 历史记录环形缓冲，最新在后)。
 #[derive(Default)]
 pub struct DelayCache {
-    entries: HashMap<String, HashMap<String, DelayEntry>>,
+    entries: HashMap<String, HashMap<String, VecDeque<DelayEntry>>>,
+}
+
+/// 最近一次结果：任意 URL 里 `time` 最新的那条。
+fn latest_entry(by_url: &HashMap<String, VecDeque<DelayEntry>>) -> Option<&DelayEntry> {
+    by_url
+        .values()
+        .filter_map(|h| h.back())
+        .max_by(|a, b| a.time.cmp(&b.time))
 }
 
 impl DelayCache {
     /// 记录一次测速。`delay` 为 0 表示超时，同样记录（与内核行为一致）。
+    /// 每个 URL 只保留最近 `HISTORY_LIMIT` 条。
     pub fn record(&mut self, proxy: &str, url: &str, entry: DelayEntry) {
-        self.entries
+        let history = self
+            .entries
             .entry(proxy.to_string())
             .or_default()
-            .insert(url.to_string(), entry);
+            .entry(url.to_string())
+            .or_default();
+        history.push_back(entry);
+        while history.len() > HISTORY_LIMIT {
+            history.pop_front();
+        }
+    }
+
+    /// 读取一个节点的历史（合并所有 URL，按时间排序，最新在后）。
+    pub fn history_of(&self, proxy: &str) -> Vec<DelayEntry> {
+        let Some(by_url) = self.entries.get(proxy) else {
+            return Vec::new();
+        };
+        let mut all: Vec<DelayEntry> = by_url.values().flatten().cloned().collect();
+        all.sort_by(|a, b| a.time.cmp(&b.time));
+        all.truncate(HISTORY_LIMIT);
+        all
     }
 
     /// 给内核返回的单个节点补测速历史：内核已有历史的字段不动，只补空缺的。
@@ -57,7 +86,7 @@ impl DelayCache {
             .get("history")
             .and_then(|h| h.as_array())
             .is_none_or(|a| a.is_empty());
-        if history_empty && let Some(latest) = by_url.values().max_by(|a, b| a.time.cmp(&b.time)) {
+        if history_empty && let Some(latest) = latest_entry(by_url) {
             obj.insert("history".into(), json!([latest.to_value()]));
         }
 
@@ -65,17 +94,20 @@ impl DelayCache {
         let Some(extra) = extra.as_object_mut() else {
             return;
         };
-        for (url, entry) in by_url {
+        for (url, history) in by_url {
+            let Some(latest) = history.back() else {
+                continue;
+            };
             let slot = extra
                 .entry(url.clone())
-                .or_insert_with(|| json!({ "alive": entry.delay > 0, "history": [] }));
+                .or_insert_with(|| json!({ "alive": latest.delay > 0, "history": [] }));
             let empty = slot
                 .get("history")
                 .and_then(|h| h.as_array())
                 .is_none_or(|a| a.is_empty());
             if empty && let Some(slot) = slot.as_object_mut() {
-                slot.insert("history".into(), json!([entry.to_value()]));
-                slot.insert("alive".into(), json!(entry.delay > 0));
+                slot.insert("history".into(), json!([latest.to_value()]));
+                slot.insert("alive".into(), json!(latest.delay > 0));
             }
         }
     }
@@ -141,6 +173,23 @@ pub fn record_group_delay(url: &str, result: &Result<Value, String>) {
             }
         }
     });
+}
+
+/// 读一批节点的最近历史（`get_delay_history` 命令）。
+pub fn get_history(names: &[String]) -> HashMap<String, Vec<DelayEntry>> {
+    with_cache(|c| {
+        names
+            .iter()
+            .map(|name| (name.clone(), c.history_of(name)))
+            .collect()
+    })
+}
+
+/// `getDelayHistory` channel：返回 `{ name: [{time, delay}, ...] }`。
+#[tauri::command]
+pub fn get_delay_history(names: Vec<String>) -> Value {
+    let history = get_history(&names);
+    json!(history)
 }
 
 pub fn fill_proxies_response(response: &mut Value) {
@@ -225,5 +274,29 @@ mod tests {
         let mut provider = json!({ "proxies": [{ "name": "JP1", "history": [] }] });
         cache.fill_provider(&mut provider);
         assert_eq!(provider["proxies"][0]["history"][0]["delay"], 10);
+    }
+
+    #[test]
+    fn keeps_only_last_20_results_as_ring_buffer() {
+        let mut cache = DelayCache::default();
+        for i in 0..30 {
+            cache.record("JP1", "u", entry(&format!("t{i:02}"), i));
+        }
+        let history = cache.history_of("JP1");
+        assert_eq!(history.len(), 20);
+        // 保留最新 20 条（t10..t29）
+        assert_eq!(history.first().unwrap().time, "t10");
+        assert_eq!(history.last().unwrap().time, "t29");
+    }
+
+    #[test]
+    fn history_merges_urls_sorted_by_time() {
+        let mut cache = DelayCache::default();
+        cache.record("JP1", "u1", entry("t2", 200));
+        cache.record("JP1", "u2", entry("t1", 100));
+        cache.record("JP1", "u1", entry("t3", 300));
+        let history = cache.history_of("JP1");
+        let times: Vec<&str> = history.iter().map(|e| e.time.as_str()).collect();
+        assert_eq!(times, vec!["t1", "t2", "t3"]);
     }
 }
