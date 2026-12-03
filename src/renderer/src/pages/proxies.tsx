@@ -37,6 +37,7 @@ import { IoIosArrowBack } from 'react-icons/io'
 import { useGroups } from '@renderer/hooks/use-groups'
 import CollapseInput from '@renderer/components/base/collapse-input'
 import { includesIgnoreCase } from '@renderer/utils/includes'
+import { DEFAULT_DELAY_REGIONS, orderProxiesForDelayTest } from '@renderer/utils/delay-order'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import { useTranslation } from 'react-i18next'
 import { HiOutlineAdjustmentsHorizontal } from 'react-icons/hi2'
@@ -411,12 +412,23 @@ const Proxies: React.FC = () => {
         return next
       })
 
-      const nowName = groups[index].now
-      const sorted = [...allProxies[index]].sort((a, b) => {
-        if (a.name === nowName) return -1
-        if (b.name === nowName) return 1
-        return 0
-      })
+      // 先测实际在用的节点（顺着子组的 now 找下去），再测同地区，最后测其余
+      const groupNow = new Map<string, string | undefined>()
+      for (const g of groups) {
+        groupNow.set(g.name, g.now)
+        for (const item of g.all) {
+          if ('now' in item) groupNow.set(item.name, item.now)
+        }
+      }
+      const regions = appConfig?.proxyAutoSwitch?.regions?.length
+        ? appConfig.proxyAutoSwitch.regions
+        : DEFAULT_DELAY_REGIONS
+      const sorted = orderProxiesForDelayTest(
+        allProxies[index],
+        groups[index].now,
+        groupNow,
+        regions
+      )
 
       const result: Promise<void>[] = []
       const runningList: Promise<void>[] = []
@@ -463,6 +475,7 @@ const Proxies: React.FC = () => {
     [
       allProxies,
       groups,
+      appConfig?.proxyAutoSwitch?.regions,
       delayTestConcurrency,
       scheduleFlushDelayResults,
       flushDelayResults,

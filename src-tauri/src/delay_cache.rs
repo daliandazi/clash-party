@@ -1,0 +1,229 @@
+//! 节点测速结果缓存。
+//!
+//! mihomo 只把测速历史存在内存里，内核一重启（切换内核、改需要重启的设置、自动恢复）
+//! 所有节点的 `history` / `extra` 就清空，界面上的延迟全部变回「测试」。
+//! 这里记录每个节点最近一次测速结果（按测试 URL 区分），内核返回的节点没有历史时补回去。
+//! 只保存在进程内存里，退出 app 后清空。
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use serde_json::{Value, json};
+
+/// 单条测速记录，与内核 `history` 元素格式一致。
+#[derive(Debug, Clone, PartialEq)]
+pub struct DelayEntry {
+    pub time: String,
+    pub delay: u64,
+}
+
+impl DelayEntry {
+    fn to_value(&self) -> Value {
+        json!({ "time": self.time, "delay": self.delay })
+    }
+}
+
+/// 节点名 → (测试 URL → 最近一次结果)。
+#[derive(Default)]
+pub struct DelayCache {
+    entries: HashMap<String, HashMap<String, DelayEntry>>,
+}
+
+impl DelayCache {
+    /// 记录一次测速。`delay` 为 0 表示超时，同样记录（与内核行为一致）。
+    pub fn record(&mut self, proxy: &str, url: &str, entry: DelayEntry) {
+        self.entries
+            .entry(proxy.to_string())
+            .or_default()
+            .insert(url.to_string(), entry);
+    }
+
+    /// 给内核返回的单个节点补测速历史：内核已有历史的字段不动，只补空缺的。
+    ///
+    /// - `history` 为空时，用该节点最近一次（任意 URL）的结果补一条；
+    /// - `extra[url].history` 缺失或为空时，用该 URL 的结果补一条。
+    pub fn fill_proxy(&self, proxy: &mut Value) {
+        let Some(name) = proxy.get("name").and_then(|n| n.as_str()) else {
+            return;
+        };
+        let Some(by_url) = self.entries.get(name) else {
+            return;
+        };
+        let Some(obj) = proxy.as_object_mut() else {
+            return;
+        };
+
+        let history_empty = obj
+            .get("history")
+            .and_then(|h| h.as_array())
+            .is_none_or(|a| a.is_empty());
+        if history_empty && let Some(latest) = by_url.values().max_by(|a, b| a.time.cmp(&b.time)) {
+            obj.insert("history".into(), json!([latest.to_value()]));
+        }
+
+        let extra = obj.entry("extra").or_insert_with(|| json!({}));
+        let Some(extra) = extra.as_object_mut() else {
+            return;
+        };
+        for (url, entry) in by_url {
+            let slot = extra
+                .entry(url.clone())
+                .or_insert_with(|| json!({ "alive": entry.delay > 0, "history": [] }));
+            let empty = slot
+                .get("history")
+                .and_then(|h| h.as_array())
+                .is_none_or(|a| a.is_empty());
+            if empty && let Some(slot) = slot.as_object_mut() {
+                slot.insert("history".into(), json!([entry.to_value()]));
+                slot.insert("alive".into(), json!(entry.delay > 0));
+            }
+        }
+    }
+
+    /// 给 `/proxies` 响应里的所有节点补历史。
+    pub fn fill_proxies_response(&self, response: &mut Value) {
+        if let Some(map) = response.get_mut("proxies").and_then(|p| p.as_object_mut()) {
+            for proxy in map.values_mut() {
+                self.fill_proxy(proxy);
+            }
+        }
+    }
+
+    /// 给 provider 响应（`{ proxies: [...] }`）里的节点补历史。
+    pub fn fill_provider(&self, provider: &mut Value) {
+        if let Some(list) = provider.get_mut("proxies").and_then(|p| p.as_array_mut()) {
+            for proxy in list {
+                self.fill_proxy(proxy);
+            }
+        }
+    }
+}
+
+static CACHE: Mutex<Option<DelayCache>> = Mutex::new(None);
+
+fn with_cache<T>(f: impl FnOnce(&mut DelayCache) -> T) -> T {
+    let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    f(guard.get_or_insert_with(DelayCache::default))
+}
+
+/// 记录一次单节点测速结果（内核响应 `{"delay": n}`；失败/超时记 0）。
+pub fn record_proxy_delay(proxy: &str, url: &str, result: &Result<Value, String>) {
+    let delay = result
+        .as_ref()
+        .ok()
+        .and_then(|v| v.get("delay"))
+        .and_then(|d| d.as_u64())
+        .unwrap_or(0);
+    let entry = DelayEntry {
+        time: chrono::Local::now().to_rfc3339(),
+        delay,
+    };
+    with_cache(|c| c.record(proxy, url, entry));
+}
+
+/// 记录一次组测速结果（内核响应 `{"节点名": 延迟, ...}`，超时的节点不出现在结果里）。
+pub fn record_group_delay(url: &str, result: &Result<Value, String>) {
+    let Ok(Value::Object(map)) = result else {
+        return;
+    };
+    let time = chrono::Local::now().to_rfc3339();
+    with_cache(|c| {
+        for (name, delay) in map {
+            if let Some(delay) = delay.as_u64() {
+                c.record(
+                    name,
+                    url,
+                    DelayEntry {
+                        time: time.clone(),
+                        delay,
+                    },
+                );
+            }
+        }
+    });
+}
+
+pub fn fill_proxies_response(response: &mut Value) {
+    with_cache(|c| c.fill_proxies_response(response));
+}
+
+pub fn fill_provider(provider: &mut Value) {
+    with_cache(|c| c.fill_provider(provider));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(time: &str, delay: u64) -> DelayEntry {
+        DelayEntry {
+            time: time.into(),
+            delay,
+        }
+    }
+
+    #[test]
+    fn fills_history_after_core_restart() {
+        // 内核重启后节点 history 为空：用缓存补回最近一次结果
+        let mut cache = DelayCache::default();
+        cache.record("JP1", "https://a", entry("2026-12-03T10:00:00+08:00", 120));
+        cache.record("JP1", "https://b", entry("2026-12-03T11:00:00+08:00", 80));
+
+        let mut proxy = json!({ "name": "JP1", "history": [], "extra": {} });
+        cache.fill_proxy(&mut proxy);
+
+        assert_eq!(proxy["history"][0]["delay"], 80);
+        assert_eq!(proxy["extra"]["https://a"]["history"][0]["delay"], 120);
+        assert_eq!(proxy["extra"]["https://b"]["history"][0]["delay"], 80);
+        assert_eq!(proxy["extra"]["https://a"]["alive"], true);
+    }
+
+    #[test]
+    fn keeps_history_reported_by_core() {
+        // 内核已有更新的测速结果时不覆盖
+        let mut cache = DelayCache::default();
+        cache.record("JP1", "https://a", entry("2026-12-03T10:00:00+08:00", 120));
+
+        let core_history = json!([{ "time": "2026-12-03T12:00:00+08:00", "delay": 50 }]);
+        let mut proxy = json!({
+            "name": "JP1",
+            "history": core_history,
+            "extra": { "https://a": { "alive": true, "history": core_history } }
+        });
+        cache.fill_proxy(&mut proxy);
+
+        assert_eq!(proxy["history"], core_history);
+        assert_eq!(proxy["extra"]["https://a"]["history"], core_history);
+    }
+
+    #[test]
+    fn timeout_is_kept_as_zero_and_not_alive() {
+        let mut cache = DelayCache::default();
+        cache.record("US1", "https://a", entry("t", 0));
+        let mut proxy = json!({ "name": "US1", "history": [] });
+        cache.fill_proxy(&mut proxy);
+        assert_eq!(proxy["history"][0]["delay"], 0);
+        assert_eq!(proxy["extra"]["https://a"]["alive"], false);
+    }
+
+    #[test]
+    fn unknown_proxy_is_untouched() {
+        let cache = DelayCache::default();
+        let mut proxy = json!({ "name": "X", "history": [] });
+        cache.fill_proxy(&mut proxy);
+        assert_eq!(proxy, json!({ "name": "X", "history": [] }));
+    }
+
+    #[test]
+    fn fills_proxies_response_and_provider() {
+        let mut cache = DelayCache::default();
+        cache.record("JP1", "u", entry("t", 10));
+        let mut resp = json!({ "proxies": { "JP1": { "name": "JP1", "history": [] } } });
+        cache.fill_proxies_response(&mut resp);
+        assert_eq!(resp["proxies"]["JP1"]["history"][0]["delay"], 10);
+
+        let mut provider = json!({ "proxies": [{ "name": "JP1", "history": [] }] });
+        cache.fill_provider(&mut provider);
+        assert_eq!(provider["proxies"][0]["history"][0]["delay"], 10);
+    }
+}

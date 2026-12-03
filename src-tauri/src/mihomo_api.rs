@@ -547,7 +547,9 @@ pub async fn mihomo_rules_disable(rules: Value) -> Result<Value, String> {
 }
 
 pub async fn mihomo_proxies() -> Result<Value, String> {
-    let proxies = http("GET", "/proxies", None).await?;
+    let mut proxies = http("GET", "/proxies", None).await?;
+    // 内核重启会清空测速历史，用缓存补回
+    crate::delay_cache::fill_proxies_response(&mut proxies);
     if proxies
         .get("proxies")
         .and_then(|p| p.get("GLOBAL"))
@@ -597,7 +599,8 @@ async fn resolve_provider_proxies(
         };
 
     let mut out = std::collections::HashMap::new();
-    for provider in providers {
+    for mut provider in providers {
+        crate::delay_cache::fill_provider(&mut provider);
         if let Some(proxies_arr) = provider.get("proxies").and_then(|p| p.as_array()) {
             for proxy in proxies_arr {
                 if let Some(name) = proxy.get("name").and_then(|n| n.as_str())
@@ -746,7 +749,13 @@ pub async fn mihomo_groups<R: Runtime>(
 }
 
 pub async fn mihomo_proxy_providers() -> Result<Value, String> {
-    http("GET", "/providers/proxies", None).await
+    let mut resp = http("GET", "/providers/proxies", None).await?;
+    if let Some(map) = resp.get_mut("providers").and_then(|p| p.as_object_mut()) {
+        for provider in map.values_mut() {
+            crate::delay_cache::fill_provider(provider);
+        }
+    }
+    Ok(resp)
 }
 
 pub async fn mihomo_update_proxy_providers(name: &str) -> Result<Value, String> {
@@ -829,7 +838,9 @@ pub async fn mihomo_proxy_delay<R: Runtime>(
     let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
     let (test_url, timeout) = get_delay_config(app).await?;
     let url = non_empty(url).unwrap_or(test_url);
-    proxy_delay_request(proxy, url, timeout, provider).await
+    let result = proxy_delay_request(proxy, url.clone(), timeout, provider).await;
+    crate::delay_cache::record_proxy_delay(proxy, &url, &result);
+    result
 }
 
 /// 发起单次组测速请求。
@@ -851,7 +862,9 @@ pub async fn mihomo_group_delay<R: Runtime>(
     let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
     let (test_url, timeout) = get_delay_config(app).await?;
     let url = non_empty(url).unwrap_or(test_url);
-    group_delay_request(group, url, timeout).await
+    let result = group_delay_request(group, url.clone(), timeout).await;
+    crate::delay_cache::record_group_delay(&url, &result);
+    result
 }
 
 pub async fn mihomo_upgrade() -> Result<Value, String> {
@@ -1635,8 +1648,12 @@ mod real_core_tests {
             .expect("stream 里没有 text 帧")
     }
 
+    /// 两个真实内核测试共用全局 TEST_IPC_PATH，必须串行。
+    static REAL_CORE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test(flavor = "multi_thread")]
     async fn real_mihomo_core_end_to_end() {
+        let _serial = REAL_CORE_LOCK.lock().await;
         let mihomo = sidecar_mihomo();
         if !mihomo.exists() {
             eprintln!(
@@ -1751,6 +1768,91 @@ mod real_core_tests {
             }
             let _ = child.wait();
         }
+        if let Ok(mut guard) = TEST_IPC_PATH.lock() {
+            *guard = None;
+        }
+    }
+
+    fn spawn_core(
+        mihomo: &std::path::Path,
+        dir: &std::path::Path,
+        sock: &std::path::Path,
+    ) -> CoreGuard {
+        let child = Command::new(mihomo)
+            .arg("-d")
+            .arg(dir)
+            .arg("-f")
+            .arg(dir.join("config.yaml"))
+            .arg("-ext-ctl-unix")
+            .arg(sock)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn mihomo");
+        CoreGuard(Some(child))
+    }
+
+    /// 内核重启会清空测速历史：通过真实 API 测速后重启内核，节点列表里仍要有延迟。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn real_core_delay_survives_core_restart() {
+        let _serial = REAL_CORE_LOCK.lock().await;
+        let mihomo = sidecar_mihomo();
+        if !mihomo.exists() {
+            eprintln!("[integ] 跳过：找不到 {}", mihomo.display());
+            return;
+        }
+        let dir = tempfile::tempdir().expect("create tempdir");
+        let sock_path = dir.path().join("api.sock");
+        let http_port = spawn_204_server().await;
+        let config = format!(
+            "mixed-port: 0\nexternal-controller-unix: {sock}\nproxies:\n  - name: keep-a\n    type: direct\nproxy-groups:\n  - name: keep-group\n    type: select\n    proxies: [keep-a]\nrules:\n  - MATCH,keep-a\n",
+            sock = sock_path.display()
+        );
+        tokio::fs::write(dir.path().join("config.yaml"), config)
+            .await
+            .expect("write config");
+
+        let mut first = spawn_core(&mihomo, dir.path(), &sock_path);
+        assert!(wait_for_socket(&sock_path).await, "内核未就绪");
+        let sock = sock_path.to_string_lossy().to_string();
+        *TEST_IPC_PATH.lock().expect("lock") = Some(sock.clone());
+
+        // 走与界面相同的记录路径
+        let url = format!("http://127.0.0.1:{http_port}/keep");
+        let result = proxy_delay_request("keep-a", url.clone(), 3000, None).await;
+        assert!(result.is_ok(), "测速失败: {result:?}");
+        crate::delay_cache::record_proxy_delay("keep-a", &url, &result);
+
+        // 重启内核：旧进程退出、socket 删除后重新拉起
+        if let Some(mut c) = first.0.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        let _ = std::fs::remove_file(&sock_path);
+        let _second = spawn_core(&mihomo, dir.path(), &sock_path);
+        assert!(wait_for_socket(&sock_path).await, "重启后内核未就绪");
+
+        let raw = http("GET", "/proxies/keep-a", None)
+            .await
+            .expect("raw proxy");
+        assert_eq!(
+            raw["history"].as_array().map(|a| a.len()),
+            Some(0),
+            "前提：内核重启后自身历史为空"
+        );
+
+        let proxies = mihomo_proxies().await.expect("proxies");
+        let node = &proxies["proxies"]["keep-a"];
+        assert!(
+            node["history"][0]["delay"].as_u64().is_some_and(|d| d > 0),
+            "重启后节点列表应补回延迟: {node}"
+        );
+        assert!(
+            node["extra"][&url]["history"][0]["delay"]
+                .as_u64()
+                .is_some()
+        );
+
         if let Ok(mut guard) = TEST_IPC_PATH.lock() {
             *guard = None;
         }
