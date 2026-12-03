@@ -15,6 +15,11 @@ type ArgMapper = (args: unknown[]) => Record<string, unknown>
 
 const noArgs: ArgMapper = () => ({})
 
+/** Rust 侧是 `Option<bool>`：非布尔值（如 SWR 传进来的 key 字符串）一律当作未传，避免反序列化失败。 */
+const forceArg: ArgMapper = ([force]) => ({
+  force: typeof force === 'boolean' ? force : undefined
+})
+
 const routes: Record<string, { command: string; args: ArgMapper }> = {
   getVersion: { command: 'get_version', args: noArgs },
   platform: { command: 'get_platform', args: noArgs },
@@ -26,7 +31,7 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   openFile: { command: 'open_data_file', args: ([kind, id, ext]) => ({ kind, id, ext }) },
   showMainWindow: { command: 'show_main_window', args: noArgs },
   closeMainWindow: { command: 'hide_main_window', args: noArgs },
-  triggerMainWindow: { command: 'trigger_main_window', args: ([force]) => ({ force }) },
+  triggerMainWindow: { command: 'trigger_main_window', args: forceArg },
   setAlwaysOnTop: { command: 'set_always_on_top', args: ([onTop]) => ({ onTop }) },
   isAlwaysOnTop: { command: 'is_always_on_top', args: noArgs },
   openDevTools: { command: 'open_devtools', args: noArgs },
@@ -59,17 +64,17 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   closeFloatingWindow: { command: 'close_floating_window', args: noArgs },
   showContextMenu: { command: 'show_context_menu', args: noArgs },
   triggerSysProxy: { command: 'trigger_sys_proxy_checked', args: ([enable]) => ({ enable }) },
-  getAppConfig: { command: 'get_app_config', args: ([force]) => ({ force }) },
+  getAppConfig: { command: 'get_app_config', args: forceArg },
   patchAppConfig: { command: 'patch_app_config', args: ([patch]) => ({ patch }) },
   getControledMihomoConfig: {
     command: 'get_controled_mihomo_config',
-    args: ([force]) => ({ force })
+    args: forceArg
   },
   patchControledMihomoConfig: {
     command: 'patch_controled_mihomo_config',
     args: ([patch]) => ({ patch })
   },
-  getProfileConfig: { command: 'get_profile_config', args: ([force]) => ({ force }) },
+  getProfileConfig: { command: 'get_profile_config', args: forceArg },
   setProfileConfig: { command: 'set_profile_config', args: ([config]) => ({ config }) },
   getProfileItem: { command: 'get_profile_item', args: ([id]) => ({ id }) },
   getCurrentProfileItem: { command: 'get_current_profile_item', args: noArgs },
@@ -82,13 +87,13 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
     command: 'convert_mrs_ruleset',
     args: ([filePath, behavior]) => ({ filePath, behavior })
   },
-  getOverrideConfig: { command: 'get_override_config', args: ([force]) => ({ force }) },
+  getOverrideConfig: { command: 'get_override_config', args: forceArg },
   setOverrideConfig: { command: 'set_override_config', args: ([config]) => ({ config }) },
   getOverrideItem: { command: 'get_override_item', args: ([id]) => ({ id }) },
   addOverrideItem: { command: 'add_override_item', args: ([item]) => ({ item }) },
   removeOverrideItem: { command: 'remove_override_item', args: ([id]) => ({ id }) },
   updateOverrideItem: { command: 'update_override_item', args: ([item]) => ({ item }) },
-  getPluginConfig: { command: 'get_plugin_config', args: ([force]) => ({ force }) },
+  getPluginConfig: { command: 'get_plugin_config', args: forceArg },
   mihomoVersion: { command: 'mihomo_version_cmd', args: noArgs },
   mihomoCloseConnection: { command: 'mihomo_close_connection_cmd', args: ([id]) => ({ id }) },
   mihomoCloseAllConnections: { command: 'mihomo_close_all_connections_cmd', args: noArgs },

@@ -180,6 +180,15 @@ describe('resolveRustRoute', () => {
       command: 'get_profile_config',
       args: { force: undefined }
     })
+    // SWR 会把 key 字符串当第一个参数传给 fetcher，不能原样传给 Rust 的 Option<bool>
+    expect(resolveRustRoute('getProfileConfig', ['getProfileConfig'])).toEqual({
+      command: 'get_profile_config',
+      args: { force: undefined }
+    })
+    expect(resolveRustRoute('getAppConfig', [true])).toEqual({
+      command: 'get_app_config',
+      args: { force: true }
+    })
     expect(resolveRustRoute('setProfileConfig', [{ items: [] }])).toEqual({
       command: 'set_profile_config',
       args: { config: { items: [] } }

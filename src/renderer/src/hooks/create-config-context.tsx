@@ -20,7 +20,8 @@ export function createConfigContext<T>(options: CreateConfigContextOptions<T>) {
   const Context = createContext<ConfigContextValue<T> | undefined>(undefined)
 
   const Provider: React.FC<{ children: ReactNode }> = ({ children }) => {
-    const { data: config, mutate } = useSWR(swrKey, fetcher)
+    // SWR 会把 key 当第一个参数传给 fetcher；这里不传，避免 key 被当成 force 等参数
+    const { data: config, mutate } = useSWR(swrKey, () => fetcher())
 
     useEffect(() => {
       const handler = (): void => {
