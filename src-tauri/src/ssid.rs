@@ -226,22 +226,23 @@ async fn handle_ssid_change<R: Runtime>(app: &AppHandle<R>) {
         if let Some(current_ssid) = &current_ssid
             && pause_ssid.contains(current_ssid)
         {
+            // 事件顺序与 TS 一致：先 controledMihomoConfigUpdated，再 appConfigUpdated。
+            // patch_controled 会自动广播 controledMihomoConfigUpdated；app 事件按需随后发。
+            crate::config::mihomo::patch_controled_mihomo_config_impl(
+                app,
+                json!({ "mode": "direct" }),
+            )
+            .await?;
             if disable_dns_on_pause {
+                // patch_app_config_impl 会自动广播 appConfigUpdated（对照 TS 显式 send）。
                 crate::config::app::patch_app_config_impl(
                     app,
                     json!({ "controlDnsBeforePause": control_dns, "controlDns": false }),
                 )
                 .await?;
             } else {
-                // TS 显式发 appConfigUpdated（Electron patchAppConfig 不广播）；Rust 的
-                // patch_app_config_impl 已自动广播，仅在未调用它时手动补发一次。
                 crate::events::notify(app, "appConfigUpdated");
             }
-            crate::config::mihomo::patch_controled_mihomo_config_impl(
-                app,
-                json!({ "mode": "direct" }),
-            )
-            .await?;
             crate::tray::rebuild_tray_menu(app);
             crate::tray::refresh_tray_icon(app);
             return Ok(());
@@ -397,12 +398,14 @@ async fn run_darwin_watcher<R: Runtime>(app: AppHandle<R>, gen_id: u64) {
 }
 
 async fn run_poll_loop<R: Runtime>(app: AppHandle<R>, gen_id: u64) {
+    // 与 TS 的 setInterval(handleSSIDChange, 15000) 一致：先睡 15 秒再检测（startSSIDCheck
+    // 已经立即检测过一次），避免启动时重复执行一次冗余的 airport/netsh/iwconfig。
     loop {
+        tokio::time::sleep(Duration::from_secs(15)).await;
         if generation() != gen_id {
             return;
         }
         handle_ssid_change(&app).await;
-        tokio::time::sleep(Duration::from_secs(15)).await;
     }
 }
 

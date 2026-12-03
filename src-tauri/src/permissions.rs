@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::json;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_dialog::DialogExt;
 use tokio::process::Command;
@@ -93,7 +94,11 @@ pub async fn check_mihomo_core_permissions<R: Runtime>(app: &AppHandle<R>) -> Re
     #[cfg(not(target_os = "windows"))]
     {
         let core_path = read_core_path(app).await?;
-        let meta = std::fs::metadata(&core_path).map_err(|e| e.to_string())?;
+        // 与 TS 一致：stat 失败（如内核尚未下载）返回 false，而不是把错误向上抛。
+        let meta = match std::fs::metadata(&core_path) {
+            Ok(m) => m,
+            Err(_) => return Ok(false),
+        };
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -351,6 +356,13 @@ pub async fn request_tun_permissions<R: Runtime>(app: AppHandle<R>) -> Result<()
 }
 
 /// `showTunPermissionDialog`：返回用户是否选择确认。
+/// i18n 回退：`i18next.t` 里的 `t(key) || fallback`。`crate::i18n::t` 找不到时返回 key 本身
+///（不是空串），因此用「返回值 == key」判定缺失并回退中文。
+fn t_or(lang: &str, key: &str, fallback: &str) -> String {
+    let v = crate::i18n::t(lang, key);
+    if v == key { fallback.to_string() } else { v }
+}
+
 pub async fn show_tun_permission_dialog<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     log::info!("Preparing TUN permission dialog...");
     let lang = crate::config::app::get_app_config_value(app, false)
@@ -363,10 +375,14 @@ pub async fn show_tun_permission_dialog<R: Runtime>(app: &AppHandle<R>) -> Resul
         })
         .unwrap_or_else(|_| "zh-CN".to_string());
 
-    let title = crate::i18n::t(&lang, "tun.permissions.title");
-    let message = crate::i18n::t(&lang, "tun.permissions.message");
-    let confirm = crate::i18n::t(&lang, "common.confirm");
-    let cancel = crate::i18n::t(&lang, "common.cancel");
+    let title = t_or(&lang, "tun.permissions.title", "需要管理员权限");
+    let message = t_or(
+        &lang,
+        "tun.permissions.message",
+        "启用 TUN 模式需要管理员权限，是否现在重启应用获取权限？",
+    );
+    let confirm = t_or(&lang, "common.confirm", "确认");
+    let cancel = t_or(&lang, "common.cancel", "取消");
 
     let result = app
         .dialog()
@@ -420,6 +436,94 @@ pub async fn check_tun_permissions<R: Runtime>(app: &AppHandle<R>) -> Result<boo
 
 pub async fn manual_grant_core_permition<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     grant_tun_permissions(app).await
+}
+
+/// 决策：启动时 TUN 开启但核心无权限时，是否静默禁用 TUN（与 `validateTunPermissionsOnStartup` 一致）。
+pub fn should_auto_disable_tun(tun_enabled: bool, has_permissions: bool) -> bool {
+    tun_enabled && !has_permissions
+}
+
+/// 扫描启动参数里是否带 `--admin-restart-for-tun`（提权重启后由它触发 TUN 开启）。
+pub fn has_admin_restart_for_tun_arg<I>(args: I) -> bool
+where
+    I: IntoIterator<Item = String>,
+{
+    args.into_iter().any(|a| a == "--admin-restart-for-tun")
+}
+
+/// `validateTunPermissionsOnStartup`：启动时 `tun.enable` 开启但核心失去 setuid+root 位时，
+/// 静默关闭 TUN（不弹窗打扰用户），避免启动一个无法支持的 TUN 模式。
+pub async fn validate_tun_permissions_on_startup<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(), String> {
+    let mihomo = crate::config::mihomo::get_controled_mihomo_config_impl(app, false).await?;
+    let tun_enabled = mihomo
+        .get("tun")
+        .and_then(|t| t.get("enable"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if !tun_enabled {
+        return Ok(());
+    }
+
+    let has_permissions = check_mihomo_core_permissions(app).await?;
+    if !should_auto_disable_tun(tun_enabled, has_permissions) {
+        log::info!("TUN permissions validated successfully");
+        return Ok(());
+    }
+
+    log::warn!("TUN is enabled but insufficient permissions detected, auto-disabling TUN...");
+    // patch 会广播 controledMihomoConfigUpdated（对照 TS 手动 send 该事件）。
+    crate::config::mihomo::patch_controled_mihomo_config_impl(
+        app,
+        json!({ "tun": { "enable": false } }),
+    )
+    .await?;
+    crate::tray::rebuild_tray_menu(app);
+    log::info!("TUN auto-disabled due to insufficient permissions on startup");
+    Ok(())
+}
+
+/// `checkAdminRestartForTun`：提权重启后（带 `--admin-restart-for-tun`）自动开启 TUN + DNS，
+/// 重启用 autorun 并重启内核；否则走 `validateTunPermissionsOnStartup`。
+///
+/// 返回 `Opt<bool>`：`None` 表示无需处理（未带该参数，已跑 validate 分支）。
+pub async fn check_admin_restart_for_tun<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<Option<bool>, String> {
+    if !has_admin_restart_for_tun_arg(std::env::args().skip(1)) {
+        validate_tun_permissions_on_startup(app).await?;
+        return Ok(None);
+    }
+
+    log::info!("Detected admin restart for TUN mode, auto-enabling TUN...");
+    #[cfg(target_os = "windows")]
+    {
+        if !crate::admin::check_admin_privileges().await? {
+            log::warn!("Admin restart detected but no admin privileges found");
+            return Ok(Some(false));
+        }
+        crate::config::mihomo::patch_controled_mihomo_config_impl(
+            app,
+            json!({ "tun": { "enable": true }, "dns": { "enable": true } }),
+        )
+        .await?;
+
+        if crate::autorun::check_auto_run(app).await? {
+            crate::autorun::enable_auto_run(app).await?;
+        }
+
+        crate::core_manager::restart_core(app.clone(), false).await?;
+        crate::tray::rebuild_tray_menu(app);
+        log::info!("TUN mode auto-enabled after admin restart");
+        return Ok(Some(true));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        log::warn!("Admin restart detected but not on Windows, ignoring");
+        Ok(Some(false))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -508,5 +612,41 @@ mod tests {
     #[test]
     fn shell_escape_wraps_in_single_quotes() {
         assert_eq!(shell_escape("a'b"), "'a'\\''b'");
+    }
+
+    #[test]
+    fn should_auto_disable_tun_only_when_enabled_without_permissions() {
+        assert!(!should_auto_disable_tun(false, false));
+        assert!(!should_auto_disable_tun(false, true));
+        assert!(!should_auto_disable_tun(true, true));
+        assert!(should_auto_disable_tun(true, false));
+    }
+
+    #[test]
+    fn detects_admin_restart_for_tun_arg() {
+        assert!(has_admin_restart_for_tun_arg([
+            "--foo".to_string(),
+            "--admin-restart-for-tun".to_string()
+        ]));
+        assert!(!has_admin_restart_for_tun_arg(["--foo".to_string()]));
+        assert!(!has_admin_restart_for_tun_arg(std::iter::empty()));
+        assert!(!has_admin_restart_for_tun_arg([
+            "--admin-restart-for-tunx".to_string()
+        ]));
+    }
+
+    #[test]
+    fn dialog_text_falls_back_to_chinese_when_key_missing() {
+        assert_eq!(
+            t_or("zh-CN", "tun.permissions.title", "需要管理员权限"),
+            "需要管理员权限"
+        );
+        // 完全不存在 key → 回退中文（i18n::t 会返回 key 本身）
+        assert_eq!(
+            t_or("zh-CN", "does.not.exist", "需要管理员权限"),
+            "需要管理员权限"
+        );
+        // 存在时返回翻译值
+        assert_eq!(t_or("zh-CN", "common.confirm", "确认"), "确认");
     }
 }

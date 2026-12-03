@@ -119,11 +119,16 @@ pub fn get_mihomo_ipc_path() -> String {
     }
     let pid = std::process::id();
     if cfg!(target_os = "windows") {
-        // best-effort：未实现 Windows 的管理员检测（L2 权限层），默认 user 管道。
+        let is_admin = crate::admin::get_session_admin_status();
+        let prefix = if is_admin {
+            "mihomo-admin"
+        } else {
+            "mihomo-user"
+        };
         let session_id = std::env::var("SESSIONNAME")
             .or_else(|_| std::env::var("USERNAME"))
             .unwrap_or_else(|_| "default".to_string());
-        format!(r"\\.\pipe\MihomoParty\mihomo-user-{session_id}-{pid}")
+        format!(r"\\.\pipe\MihomoParty\{prefix}-{session_id}-{pid}")
     } else {
         let uid = unsafe { libc::getuid() };
         format!("/tmp/mihomo-party-{uid}-{pid}.sock")

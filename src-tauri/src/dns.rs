@@ -123,7 +123,7 @@ async fn helper_set_dns(service: &str, dns: &str, timeout: Option<Duration>) -> 
         }
         let text = String::from_utf8_lossy(&response);
         let status_line = text.lines().next().unwrap_or("");
-        if status_line.contains(" 200") || status_line.contains(" 2") {
+        if crate::sysproxy::is_success_status_line(status_line) {
             Ok(())
         } else {
             Err(format!("helper unexpected response: {status_line}"))

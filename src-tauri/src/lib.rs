@@ -265,6 +265,9 @@ pub fn run() {
                 }
 
                 core_manager::begin_core_initialization();
+                // 启动前预填充会话管理员状态（决定 Windows 命名管道的 admin/user 前缀）。
+                crate::admin::init_session_admin_status().await;
+                let admin_restart_app = app_for_core.clone();
                 let start_result = core_manager::start_core_for_startup(app_for_core.clone()).await;
                 let can_start = start_result.is_ok();
                 if let Err(e) = start_result {
@@ -288,6 +291,16 @@ pub fn run() {
                 core_manager::complete_core_initialization(true);
 
                 if can_start {
+                    // 提权重启后的 TUN 开启 / 启动时 TUN 权限校验（对照 TS 的
+                    // checkAdminRestartForTun，post-core-start Promise.allSettled）。
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) =
+                            crate::permissions::check_admin_restart_for_tun(&admin_restart_app)
+                                .await
+                        {
+                            log::error!("checkAdminRestartForTun failed: {e}");
+                        }
+                    });
                     // 核心就绪后启动附属服务（L3：订阅更新 / 自动切换 / 运行时诊断），
                     // 对照 startup.ts 的 Promise.allSettled。
                     let app_for_updater = app_for_core.clone();
@@ -346,16 +359,24 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                // Rust 自己管理内核与系统代理，退出时先停内核再关系统代理。
+                // Rust 自己管理内核与系统代理。退出清理：停内核（含 recoverDNS）与关系统
+                // 代理并发执行，共用单个 1200ms 预算（对照 cleanupBeforeExit 的
+                // withTimeout(Promise.allSettled(...), 1200)），避免串行叠加到 ~4.2s。
                 if let Ok(data_dir) = paths::data_dir(app) {
                     tauri::async_runtime::block_on(async move {
-                        let _ = tokio::time::timeout(Duration::from_secs(3), async {
-                            let _ = crate::core_manager::stop_core_for_exit(app.clone()).await;
-                        })
-                        .await;
+                        let app_for_exit = app.clone();
+                        let stop = tokio::spawn(async move {
+                            let _ = crate::core_manager::stop_core_for_exit(app_for_exit).await;
+                        });
+                        let proxy = tokio::spawn(async move {
+                            sysproxy::cleanup_on_exit(data_dir).await;
+                        });
                         let _ = tokio::time::timeout(
                             std::time::Duration::from_millis(1200),
-                            sysproxy::cleanup_on_exit(data_dir),
+                            async move {
+                                let _ = stop.await;
+                                let _ = proxy.await;
+                            },
                         )
                         .await;
                     });

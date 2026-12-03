@@ -84,6 +84,12 @@ pub fn format_bypass(bypass: &[String], is_windows: bool) -> String {
         .join(sep)
 }
 
+/// 决定系统代理是否立即应用：在线或 force（与 `triggerSysProxy` 的 `net.isOnline() || force` 一致）。
+/// 抽出为纯函数便于单测，覆盖离线下 force=false 会延迟重试的决策分支。
+pub fn should_apply_now(online: bool, force: bool) -> bool {
+    online || force
+}
+
 /// 在线判断：存在非回环且非 link-local 的网卡地址就算在线（与 shim `net.isOnline` 一致）。
 pub fn is_online() -> bool {
     match if_addrs::get_if_addrs() {
@@ -220,6 +226,17 @@ async fn request_socket_recreation() -> Result<(), String> {
     Ok(())
 }
 
+/// 判断 HTTP 状态行是否为 2xx：严格解析状态码，而不是用 `contains(" 2")` 之类的
+/// 过宽匹配（后者会把错误体内回显的 " 2" 误判成成功）。与 axios 只对 2xx resolve 一致。
+pub fn is_success_status_line(status_line: &str) -> bool {
+    status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse::<u16>().ok())
+        .map(|code| (200..300).contains(&code))
+        .unwrap_or(false)
+}
+
 /// 在 helper Unix socket 上发一个最小 HTTP/1.1 请求。
 #[cfg(target_os = "macos")]
 async fn helper_http(
@@ -269,7 +286,7 @@ async fn helper_http(
         }
         let text = String::from_utf8_lossy(&response);
         let status_line = text.lines().next().unwrap_or("");
-        if status_line.contains(" 200 ") || status_line.contains(" 2") {
+        if is_success_status_line(status_line) {
             Ok(())
         } else {
             Err(format!("helper unexpected response: {status_line}"))
@@ -547,31 +564,38 @@ pub async fn trigger_sys_proxy(
         .await
         .map_err(|e| e.to_string())?;
 
-    if is_online() || force {
+    if should_apply_now(is_online(), force) {
         run_proxy_work(&data_dir, enable, helper_timeout).await?;
         drop(guard);
         return Ok(());
     }
 
-    // 离线且非 force：释放串行锁，5 秒后重试（若期间有更新调用，序号判断会取消本次）。
+    // 离线且非 force：释放串行锁，5 秒后重试。与 TS 一致，重试会重新评估 is_online()：
+    // 仍离线则继续排下一个 5 秒重试（一直等到在线才应用），后来调用经序号判断取消旧的。
     drop(guard);
     let data_dir_for_retry = data_dir;
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        if sequence != QUEUE_SEQUENCE.load(std::sync::atomic::Ordering::SeqCst) {
-            return;
-        }
-        let guard = match queue().clone().acquire_owned().await {
-            Ok(g) => g,
-            Err(e) => {
-                log::error!("Failed to acquire sysproxy queue on retry: {e}");
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            if sequence != QUEUE_SEQUENCE.load(std::sync::atomic::Ordering::SeqCst) {
                 return;
             }
-        };
-        if let Err(e) = run_proxy_work(&data_dir_for_retry, enable, helper_timeout).await {
-            log::error!("Failed to retry system proxy: {e}");
+            if !should_apply_now(is_online(), force) {
+                continue;
+            }
+            let guard = match queue().clone().acquire_owned().await {
+                Ok(g) => g,
+                Err(e) => {
+                    log::error!("Failed to acquire sysproxy queue on retry: {e}");
+                    return;
+                }
+            };
+            if let Err(e) = run_proxy_work(&data_dir_for_retry, enable, helper_timeout).await {
+                log::error!("Failed to retry system proxy: {e}");
+            }
+            drop(guard);
+            return;
         }
-        drop(guard);
     });
     Ok(())
 }
@@ -579,6 +603,68 @@ pub async fn trigger_sys_proxy(
 // ---------------------------------------------------------------------------
 // Tauri 命令：前端 `triggerSysProxy` channel（triggerSysProxyChecked）
 // ---------------------------------------------------------------------------
+
+/// 通过 Rust mihomo_api 取内核 `/configs`，取 `mixed-port`。
+async fn get_runtime_mixed_port() -> Result<Option<u16>, String> {
+    let value = crate::mihomo_api::get_mihomo_runtime_config().await?;
+    Ok(value
+        .get("mixed-port")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u16))
+}
+
+/// 端口不符时需要重绑的决策（纯函数）：实际端口不等于期望端口即需要 PATCH 重绑。
+pub fn needs_mixed_port_rebind(actual: Option<u16>, expected: u16) -> bool {
+    actual != Some(expected)
+}
+
+/// 构造 mixed-port 重绑的 PATCH body（与 TS `bindMixedPort` 的
+/// `instance.patch('/configs', { 'mixed-port': expectedPort })` 一致）。
+pub fn mixed_port_patch(port: u16) -> serde_json::Value {
+    json!({ "mixed-port": port })
+}
+
+/// `bindMixedPort(expected, maxRetries, baseDelayMs)`：运行时端口不符时 PATCH `/configs`
+/// 让内核重绑（从 TIME_WAIT / 端口被占恢复）。用低层 HTTP 直发（对应 TS 的 `getAxios()`），
+/// 不用 `patch_mihomo_config`，避免触发 restartCore 逻辑。
+///
+/// 返回：成功绑定后的端口；最多查询 `max_retries + 1` 次（TS 循环 `attempt <= maxRetries`），
+/// 仍不匹配时返回最后一次的实际端口。
+async fn bind_mixed_port(
+    expected_port: u16,
+    max_retries: usize,
+    base_delay_ms: u64,
+) -> Result<Option<u16>, String> {
+    for attempt in 1..=max_retries + 1 {
+        let actual_port = get_runtime_mixed_port().await?;
+        if actual_port == Some(expected_port) {
+            if attempt > 1 {
+                log::info!("mixed-port {expected_port} bound successfully on attempt {attempt}");
+            }
+            return Ok(actual_port);
+        }
+        if attempt > max_retries {
+            return Ok(actual_port);
+        }
+
+        log::warn!(
+            "mixed-port mismatch: expected {expected_port}, got {:?} (attempt {attempt}/{max_retries})",
+            actual_port
+        );
+        tokio::time::sleep(Duration::from_millis(base_delay_ms * attempt as u64)).await;
+        if crate::mihomo_api::bridge_http_request(vec![
+            serde_json::Value::String("PATCH".into()),
+            serde_json::Value::String("/configs".into()),
+            mixed_port_patch(expected_port),
+        ])
+        .await
+        .is_err()
+        {
+            log::warn!("PATCH mixed-port failed on attempt {attempt}");
+        }
+    }
+    Ok(None)
+}
 
 /// 开启前确认内核确实在 mixed-port 上监听，否则返回 i18n 错误文本。
 #[tauri::command]
@@ -594,44 +680,25 @@ pub async fn trigger_sys_proxy_checked<R: tauri::Runtime>(
             mihomo.mixed_port()
         };
 
-        // 调 node 的 getRuntimeConfig（mihomoRuntimeConfig handler），比较 mixed-port，
-        // 重试 2 次，间隔 300ms、600ms（与 ensureMixedPortListening 的 bindMixedPort 一致）。
-        let mut actual_port: Option<u16> = None;
-        let mut last_query_error: Option<String> = None;
-        let retry_delays = [Duration::from_millis(300), Duration::from_millis(600)];
-        for (i, delay) in std::iter::once(Duration::ZERO)
-            .chain(retry_delays.iter().copied())
-            .enumerate()
-        {
-            if i > 0 {
-                tokio::time::sleep(delay).await;
+        let actual_port = match bind_mixed_port(expected_port, 2, 300).await {
+            Ok(p) => p,
+            Err(e) => {
+                log::warn!("Failed to query core runtime config: {e}");
+                let lang = app_config::read_app_config(&crate::paths::app_config_path(&data_dir))
+                    .language()
+                    .to_string();
+                return Err(crate::i18n::t(&lang, "mihomo.error.coreNotRunning"));
             }
-            match get_runtime_mixed_port().await {
-                Ok(Some(p)) => {
-                    actual_port = Some(p);
-                    if p == expected_port {
-                        break;
-                    }
-                }
-                Ok(None) => {}
-                Err(e) => last_query_error = Some(e),
-            }
-            if actual_port == Some(expected_port) {
-                break;
-            }
-        }
+        };
 
         let Some(actual_port) = actual_port else {
-            log::warn!(
-                "Failed to query core runtime config: {:?}",
-                last_query_error
-            );
+            log::warn!("Core runtime config returned no mixed-port");
             let lang = app_config::read_app_config(&crate::paths::app_config_path(&data_dir))
                 .language()
                 .to_string();
             return Err(crate::i18n::t(&lang, "mihomo.error.coreNotRunning"));
         };
-        if actual_port != expected_port {
+        if needs_mixed_port_rebind(Some(actual_port), expected_port) {
             let lang = app_config::read_app_config(&crate::paths::app_config_path(&data_dir))
                 .language()
                 .to_string();
@@ -642,15 +709,6 @@ pub async fn trigger_sys_proxy_checked<R: tauri::Runtime>(
     }
 
     trigger_sys_proxy(data_dir, enable, false, None).await
-}
-
-/// 通过 Rust mihomo_api 取内核 `/configs`，取 `mixed-port`。
-async fn get_runtime_mixed_port() -> Result<Option<u16>, String> {
-    let value = crate::mihomo_api::get_mihomo_runtime_config().await?;
-    Ok(value
-        .get("mixed-port")
-        .and_then(|v| v.as_u64())
-        .map(|v| v as u16))
 }
 
 /// 退出清理：force 关闭系统代理（helper 超时 750ms）。
@@ -683,6 +741,36 @@ mod tests {
             format_bypass(&entries, true),
             "localhost;127.0.0.1;192.168.0.0/16"
         );
+    }
+
+    #[test]
+    fn should_apply_now_matches_online_or_force() {
+        // 离线下非 force 不应用（会调度重试）；在线或 force 才应用。
+        assert!(!should_apply_now(false, false));
+        assert!(should_apply_now(true, false));
+        assert!(should_apply_now(false, true));
+        assert!(should_apply_now(true, true));
+    }
+
+    #[test]
+    fn is_success_status_line_only_accepts_2xx() {
+        assert!(is_success_status_line("HTTP/1.1 200 OK"));
+        assert!(is_success_status_line("HTTP/1.1 204 No Content"));
+        assert!(is_success_status_line("HTTP/1.1 299 whatever"));
+        // 非 2xx 一律失败，即使带 " 2" 片段
+        assert!(!is_success_status_line("HTTP/1.1 403 Forbidden ... 2 ..."));
+        assert!(!is_success_status_line("HTTP/1.1 302 Found"));
+        assert!(!is_success_status_line("HTTP/1.1 500 Server Error"));
+        assert!(!is_success_status_line(""));
+        assert!(!is_success_status_line("garbage"));
+    }
+
+    #[test]
+    fn mixed_port_rebind_decision_and_patch_body() {
+        assert!(!needs_mixed_port_rebind(Some(7890), 7890));
+        assert!(needs_mixed_port_rebind(Some(7891), 7890));
+        assert!(needs_mixed_port_rebind(None, 7890));
+        assert_eq!(mixed_port_patch(7890), json!({ "mixed-port": 7890 }));
     }
 
     #[test]

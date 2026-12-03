@@ -10,14 +10,20 @@ const CORE_READY_RETRY_INTERVAL_MS: u64 = 100;
 /// `getMihomoIpcPath`：动态生成内核 IPC 路径（unix socket / Windows 命名管道）。
 ///
 /// 管理内核的进程现在是 Rust 自身，因此用 Rust 进程 pid（替代 TS 的 `process.pid`）。
-/// Windows 管理员检测尚未迁入（L2 权限层），默认 user 命名管道（与 mihomo_api 保持一致）。
+/// Windows 下按 `getSessionAdminStatus()` 区分 `mihomo-admin` / `mihomo-user` 管道。
 pub fn get_mihomo_ipc_path() -> String {
     let pid = std::process::id();
     if cfg!(target_os = "windows") {
+        let is_admin = crate::admin::get_session_admin_status();
+        let prefix = if is_admin {
+            "mihomo-admin"
+        } else {
+            "mihomo-user"
+        };
         let session_id = std::env::var("SESSIONNAME")
             .or_else(|_| std::env::var("USERNAME"))
             .unwrap_or_else(|_| "default".to_string());
-        format!(r"\\.\pipe\MihomoParty\mihomo-user-{session_id}-{pid}")
+        format!(r"\\.\pipe\MihomoParty\{prefix}-{session_id}-{pid}")
     } else {
         #[cfg(unix)]
         let uid = unsafe { libc::getuid() };

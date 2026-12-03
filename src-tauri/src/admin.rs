@@ -4,7 +4,13 @@
 use std::sync::{LazyLock, Mutex};
 
 #[cfg(target_os = "windows")]
+use std::time::Duration;
+#[cfg(target_os = "windows")]
 use tokio::process::Command;
+
+/// 单次提权探测的超时（对照 TS `execFile(..., { timeout: 1500 })`）。
+#[cfg(target_os = "windows")]
+const PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 /// admin 状态在进程生命周期内不变，永久缓存。
 #[cfg(target_os = "windows")]
@@ -16,17 +22,21 @@ pub async fn check_admin_privileges() -> Result<bool, String> {
         return Ok(v);
     }
 
-    // fltmc，超时 1500ms；失败再用 net session 兜底。
-    let fltmc = Command::new("fltmc")
-        .output()
+    // fltmc，超时 1500ms（对照 TS 的 timeout: 1500）；失败再用 net session 兜底。
+    let fltmc = tokio::time::timeout(PROBE_TIMEOUT, Command::new("fltmc").output())
         .await
+        .ok()
+        .and_then(|r| r.ok())
         .map(|o| o.status.success());
     let fallback = || async {
-        Command::new("net")
-            .args(["session"])
-            .output()
-            .await
-            .map(|o| o.status.success())
+        tokio::time::timeout(
+            PROBE_TIMEOUT,
+            Command::new("net").args(["session"]).output(),
+        )
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .map(|o| o.status.success())
     };
 
     let result = match fltmc {
@@ -71,4 +81,38 @@ pub async fn check_admin_privileges() -> Result<bool, String> {
 #[cfg(not(target_os = "windows"))]
 pub async fn check_admin_privileges() -> Result<bool, String> {
     Ok(true)
+}
+
+/// `getSessionAdminStatus`（同步缓存读取）：非 Windows 永远 true；Windows 返回已缓存的
+/// 管理员状态，尚未初始化时回退 false（同 TS 的 `sessionAdminStatus ?? false`）。
+///
+/// 供 `get_mihomo_ipc_path` 在同步上下文里决定 Windows 命名管道的 `mihomo-admin` vs
+/// `mihomo-user` 前缀；缓存由启动流程里的 `init_session_admin_status` 预先填充。
+pub fn get_session_admin_status() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        ADMIN_PRIVILEGE
+            .lock()
+            .ok()
+            .and_then(|g| *g)
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        true
+    }
+}
+
+/// `initAdminStatus`：启动时预填充会话管理员状态缓存（对照 TS 的 `initAdminStatus`）。
+pub async fn init_session_admin_status() {
+    #[cfg(target_os = "windows")]
+    {
+        if ADMIN_PRIVILEGE.lock().ok().and_then(|g| *g).is_some() {
+            return;
+        }
+        let value = check_admin_privileges().await.unwrap_or(false);
+        if let Ok(mut g) = ADMIN_PRIVILEGE.lock() {
+            *g = Some(value);
+        }
+    }
 }
