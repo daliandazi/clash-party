@@ -26,13 +26,25 @@ fn safe_interval_ms(minutes: f64) -> u64 {
     (requested_ms.max(MIN_INTERVAL_MS as f64) as u64).min(MAX_TIMER_DELAY_MS)
 }
 
-/// 与 TS `intervalDelayMs` 一致：非法/非正的 interval 返回 None。
+/// 与 TS `intervalDelayMs` 一致：非法/非正的 interval 返回 None。TS 用 `Number(interval)`，
+/// 因此数字字符串（如 `"30"`）也会被解析为分钟数，这里同样接受数字或可解析为数字的字符串。
 fn interval_delay_ms(interval: Option<&Value>) -> Option<u64> {
-    let minutes = interval.and_then(|v| v.as_f64())?;
+    let minutes = interval.and_then(parse_interval_minutes)?;
     if !minutes.is_finite() || minutes <= 0.0 {
         return None;
     }
     Some(safe_interval_ms(minutes))
+}
+
+/// 对照 TS `Number(interval)`：数字直接用，字符串解析为 f64（空/纯空白按 NaN 处理）。
+fn parse_interval_minutes(v: &Value) -> Option<f64> {
+    if let Some(n) = v.as_f64() {
+        return Some(n);
+    }
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<f64>().ok())
 }
 
 /// 每套更新器对应一个可取消的定时任务。取消会唤醒正在 sleep 的任务并让它退出。
@@ -57,6 +69,8 @@ impl TimerControl {
 struct Pools {
     /// id → 定时任务控制句柄（interval 与 cron 共用）。
     intervals: std::collections::HashMap<String, Arc<TimerControl>>,
+    /// id → 延迟更新控制句柄（对照 TS 的 delayedUpdatePool，removeProfileUpdater 时可取消）。
+    delayed: std::collections::HashMap<String, Arc<TimerControl>>,
     /// 正在后台更新的 profile id（防止同一 profile 并发更新）。
     updating: std::collections::HashSet<String>,
 }
@@ -69,6 +83,7 @@ fn pools() -> std::sync::MutexGuard<'static, Pools> {
 static POOLS: std::sync::LazyLock<std::sync::Mutex<Pools>> = std::sync::LazyLock::new(|| {
     std::sync::Mutex::new(Pools {
         intervals: std::collections::HashMap::new(),
+        delayed: std::collections::HashMap::new(),
         updating: std::collections::HashSet::new(),
     })
 });
@@ -292,17 +307,32 @@ fn schedule_delayed_current_update(item: Value) {
         return;
     };
     let final_delay = (delay_ms + 10_000).min(MAX_TIMER_DELAY_MS);
+    let ctrl = Arc::new(TimerControl::new());
+    let ctrl_for_pool = ctrl.clone();
+    let ctrl_for_task = ctrl.clone();
+    pools().delayed.insert(item_id.clone(), ctrl_for_pool);
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(final_delay)).await;
+        tokio::select! {
+            _ = ctrl_for_task.notify.notified() => return,
+            _ = tokio::time::sleep(Duration::from_millis(final_delay)) => {}
+        }
+        if ctrl_for_task.cancelled.load(Ordering::Acquire) {
+            return;
+        }
+        pools().delayed.remove(&item_id);
         if let Err(e) = update_profile(app, item_id).await {
             log::warn!("[ProfileUpdater] Failed to update current profile: {e}");
         }
     });
 }
 
-/// `removeProfileUpdater`：取消并清掉 id 对应的定时任务。
+/// `removeProfileUpdater`：取消并清掉 id 对应的定时/延迟任务。
 pub fn remove_profile_updater(id: &str) {
     if let Some(ctrl) = pools().intervals.remove(id) {
+        ctrl.cancelled.store(true, Ordering::Release);
+        ctrl.notify.notify_waiters();
+    }
+    if let Some(ctrl) = pools().delayed.remove(id) {
         ctrl.cancelled.store(true, Ordering::Release);
         ctrl.notify.notify_waiters();
     }
@@ -456,7 +486,34 @@ mod tests {
         assert_eq!(interval_delay_ms(Some(&json!(5))), Some(5 * 60_000));
         assert_eq!(interval_delay_ms(Some(&json!(0))), None);
         assert_eq!(interval_delay_ms(Some(&json!(-1))), None);
-        assert_eq!(interval_delay_ms(Some(&json!("30"))), None);
+        assert_eq!(interval_delay_ms(Some(&json!("0"))), None);
+        assert_eq!(interval_delay_ms(Some(&json!("invalid cron"))), None);
+        assert_eq!(interval_delay_ms(Some(&json!(""))), None);
         assert_eq!(interval_delay_ms(None), None);
+    }
+
+    #[test]
+    fn interval_delay_ms_parses_numeric_string_like_number_constructor() {
+        // 对照 TS `Number(interval)`：数字字符串同样视作分钟数，避免丢定期更新计划。
+        assert_eq!(interval_delay_ms(Some(&json!("30"))), Some(30 * 60_000));
+        assert_eq!(interval_delay_ms(Some(&json!(" 30 "))), Some(30 * 60_000));
+        assert_eq!(
+            interval_delay_ms(Some(&json!("5.5"))),
+            Some((5.5 * 60_000.0) as u64)
+        );
+    }
+
+    #[test]
+    fn remove_profile_updater_cancels_pending_delayed_update() {
+        // 对照 TS 的 delayedUpdatePool：removeProfileUpdater 应取消已排期的延迟更新，
+        // 避免已切换/删除的 profile 仍在其延迟窗口结束后被更新。
+        let ctrl = Arc::new(TimerControl::new());
+        let cancelled_flag = ctrl.cancelled.clone();
+        pools().delayed.insert("profile-x".to_string(), ctrl);
+
+        remove_profile_updater("profile-x");
+
+        assert!(!pools().delayed.contains_key("profile-x"));
+        assert!(cancelled_flag.load(Ordering::Acquire));
     }
 }

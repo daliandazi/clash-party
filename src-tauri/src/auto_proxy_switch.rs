@@ -484,11 +484,15 @@ impl DelayEntry {
     }
 }
 
+/// 与 TS `delayEntryFromResult` 一致：缺失/超时/错误时 delay 记为 `0`（而非 null），
+/// 否则前端把 null 直接写入 history[].delay，`null.toString()` 会抛错并破坏超时/不可用样式。
 fn delay_entry_from_result(result: Option<Value>, max_delay_ms: u64, time: String) -> DelayEntry {
-    let delay = result.and_then(|r| r.get("delay").and_then(|d| d.as_f64()));
-    let alive = is_delay_usable(delay, max_delay_ms);
+    let delay = result
+        .and_then(|r| r.get("delay").and_then(|d| d.as_f64()))
+        .unwrap_or(0.0);
+    let alive = is_delay_usable(Some(delay), max_delay_ms);
     DelayEntry {
-        delay,
+        delay: Some(delay),
         time,
         alive,
         error: None,
@@ -497,7 +501,7 @@ fn delay_entry_from_result(result: Option<Value>, max_delay_ms: u64, time: Strin
 
 fn delay_entry_error(err: String, time: String) -> DelayEntry {
     DelayEntry {
-        delay: None,
+        delay: Some(0.0),
         time,
         alive: false,
         error: Some(err),
@@ -1707,6 +1711,31 @@ mod tests {
     }
 
     #[test]
+    fn timeout_delay_is_zero_not_null() {
+        // 对照 TS `delayEntryFromResult`：缺失/错误时 delay 记为 0（而非 null），
+        // 否则前端把 null 写入 history[].delay，`null.toString()` 抛错且破坏超时/不可用样式。
+        let time = "2026-08-27T00:00:00.000Z".to_string();
+        let from_result = delay_entry_from_result(None, 800, time.clone());
+        assert_eq!(from_result.delay, Some(0.0));
+        assert!(!from_result.alive);
+        assert_eq!(from_result.to_json()["delay"], json!(0.0));
+
+        let err = delay_entry_error("timeout".to_string(), time);
+        assert_eq!(err.delay, Some(0.0));
+        assert!(!err.alive);
+        assert_eq!(err.to_json()["delay"], json!(0.0));
+    }
+
+    #[test]
+    fn missing_delay_field_defaults_to_zero() {
+        // 对照 TS `result?.delay ?? 0`：返回成功但无 delay 字段时按 0 处理。
+        let time = "2026-08-27T00:00:00.000Z".to_string();
+        let entry = delay_entry_from_result(Some(json!({})), 800, time);
+        assert_eq!(entry.delay, Some(0.0));
+        assert!(!entry.alive);
+    }
+
+    #[test]
     fn normalizes_recovery_options_and_excluded_patterns() {
         let v = normalize_auto_switch_config(Some(&json!({
             "delayConcurrency": 99,
@@ -2404,5 +2433,24 @@ mod tests {
             .and_then(|e| e.get("delay"))
             .and_then(|d| d.as_f64());
         assert_eq!(us02_delay, Some(100.0));
+    }
+
+    #[tokio::test]
+    async fn standby_refreshes_delay_cache_without_switching() {
+        let state = Arc::new(MockState::new());
+        *state.app_config.lock().unwrap() = base_config();
+        *state.groups.lock().unwrap() = base_groups();
+        clear_delay_calls(&state);
+        *state.delay_impl.lock().unwrap() = Box::new(|_name: &str| Ok(json!({ "delay": 100 })));
+        let svc = make_service(state.clone());
+
+        let state_json = svc.run_check("standby").await.unwrap();
+
+        assert!(state.change_calls.lock().unwrap().is_empty());
+        let us02 = state_json.get("lastDelays").and_then(|d| d.get("US-02"));
+        assert_eq!(
+            us02.and_then(|e| e.get("alive")).and_then(|a| a.as_bool()),
+            Some(true)
+        );
     }
 }
