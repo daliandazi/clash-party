@@ -169,6 +169,9 @@ pub async fn reset_app_config_cmd<R: Runtime>(app: AppHandle<R>) -> Result<(), S
 
 #[tauri::command]
 pub fn set_title_bar_overlay_cmd(overlay: Option<serde_json::Value>) {
+    // 已知限制（审查 m9-08）：Tauri 2 没有等价于 Electron `setTitleBarOverlay`
+    // （标题栏 overlay 的颜色/高度/symbolColor 动态更新）的 API，仅有 macOS 专属的
+    // `set_title_bar_style`。Windows/Linux 下标题栏 overlay 颜色无法随主题切换更新，暂保持为空。
     let _ = overlay;
 }
 

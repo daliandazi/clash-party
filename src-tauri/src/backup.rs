@@ -460,6 +460,16 @@ fn href_basename(href: &str) -> String {
     name.to_string()
 }
 
+/// 过滤出 zip 备份文件名（对照 TS `getDirectoryContents(dir, { glob: '*.zip' })`）。
+/// 排除目录本身、子目录与任何非 zip 文件。
+fn zip_backup_basenames(hrefs: &[String]) -> Vec<String> {
+    hrefs
+        .iter()
+        .map(|h| href_basename(h))
+        .filter(|b| b.ends_with(".zip"))
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // WebDAV 备份操作
 // ---------------------------------------------------------------------------
@@ -503,10 +513,9 @@ async fn cleanup_old_backups(
     let dir_url = join_url(&ctx.base_url, &ctx.webdav_dir);
     let names = webdav_propfind_names(client, ctx, &dir_url).await?;
 
-    let mut current_platform: Vec<String> = names
-        .iter()
-        .map(|h| href_basename(h))
-        .filter(|b| b.starts_with(&format!("{prefix}_")) && b.ends_with(".zip"))
+    let mut current_platform: Vec<String> = zip_backup_basenames(&names)
+        .into_iter()
+        .filter(|b| b.starts_with(&format!("{prefix}_")))
         .collect();
 
     // 按时间戳降序（对照 TS sort desc）
@@ -549,7 +558,7 @@ pub async fn list_webdav_backups<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<S
     let client = webdav_client(&ctx)?;
     let dir_url = join_url(&ctx.base_url, &ctx.webdav_dir);
     let names = webdav_propfind_names(&client, &ctx, &dir_url).await?;
-    Ok(names.iter().map(|h| href_basename(h)).collect())
+    Ok(zip_backup_basenames(&names))
 }
 
 /// `webdavDelete`。
@@ -824,6 +833,17 @@ mod tests {
         assert_eq!(href_basename("/webdav/dir/a.zip"), "a.zip");
         assert_eq!(href_basename("a.zip"), "a.zip");
         assert_eq!(href_basename("/webdav/dir/"), "dir");
+    }
+
+    #[test]
+    fn zip_backup_basenames_keeps_only_zips() {
+        let hrefs = vec![
+            "/webdav/clash-party/".to_string(),
+            "/webdav/clash-party/a.zip".to_string(),
+            "/webdav/clash-party/notes.txt".to_string(),
+            "/webdav/clash-party/subdir".to_string(),
+        ];
+        assert_eq!(zip_backup_basenames(&hrefs), vec!["a.zip".to_string()]);
     }
 
     #[test]

@@ -219,9 +219,24 @@ fn is_b64_bytes(s: &str, n: usize) -> bool {
 }
 
 /// `isClashConfig`：解析 YAML 后含 `proxies` 或 `proxy-providers`。
+/// 对照 TS `Boolean(obj['proxies'] || obj['proxy-providers'])`：字段需为“真值”，
+/// 即 `null`/空数组/空对象/空字符串/`false`/`0` 都不算。
 pub fn is_clash_config(yaml_text: &str) -> bool {
     let obj = crate::yaml::parse(yaml_text);
-    obj.get("proxies").is_some() || obj.get("proxy-providers").is_some()
+    is_truthy(obj.get("proxies")) || is_truthy(obj.get("proxy-providers"))
+}
+
+/// JS truthiness 的近似：与 `Boolean(x)` 一致的 falsy 值返回 false。
+fn is_truthy(v: Option<&Value>) -> bool {
+    match v {
+        None => false,
+        Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_i64().map(|i| i != 0).unwrap_or(true),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -502,5 +517,14 @@ mod tests {
         assert!(is_clash_config("proxy-providers:\n  p:\n    type: http\n"));
         assert!(!is_clash_config("just text"));
         assert!(!is_clash_config(""));
+    }
+
+    #[test]
+    fn is_clash_config_rejects_null_proxies() {
+        // 对照 TS `Boolean(obj['proxies'] || obj['proxy-providers'])`：
+        // `proxies: null` 是 falsy，不应被接受。
+        assert!(!is_clash_config("proxies: null\n"));
+        assert!(!is_clash_config("proxy-providers: null\n"));
+        assert!(is_clash_config("proxies:\n  - {name: a}\n"));
     }
 }

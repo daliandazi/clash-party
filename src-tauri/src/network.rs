@@ -37,6 +37,11 @@ fn proxy_client(mixed_port: u16) -> Result<reqwest::Client, String> {
         .map_err(|e| format!("build http client: {e}"))
 }
 
+/// 混合端口为 0 时直连，否则走代理（对照 image.ts 的 `port !== 0`）。
+fn uses_proxy(port: u16) -> bool {
+    port != 0
+}
+
 /// `fetchIPInfo(url)`：GET url（json，直连），返回解析后的 JSON。
 pub async fn fetch_ip_info<R: Runtime>(
     app: &AppHandle<R>,
@@ -75,13 +80,18 @@ pub async fn measure_latency<R: Runtime>(
     }
 }
 
-/// `getImageDataURL(url)`：GET url（代理），返回 data URL。
+/// `getImageDataURL(url)`：GET url（混合端口为 0 时直连，否则走混合端口代理），返回 data URL。
 pub async fn get_image_data_url<R: Runtime>(
     app: &AppHandle<R>,
     url: String,
 ) -> Result<String, String> {
     let port = mixed_port(app).await;
-    let client = proxy_client(port)?;
+    // 对照 TS `...(port !== 0 && { proxy })`：端口为 0 时直连，避免连接 127.0.0.1:0 失败。
+    let client = if uses_proxy(port) {
+        proxy_client(port)?
+    } else {
+        direct_client(10)?
+    };
     let resp = client
         .get(&url)
         .send()
@@ -128,4 +138,16 @@ pub async fn get_image_data_url_cmd<R: Runtime>(
     url: String,
 ) -> Result<String, String> {
     get_image_data_url(&app, url).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixed_port_zero_means_direct() {
+        // 对照 image.ts：端口 0 时不给 client 加 proxy。
+        assert!(!uses_proxy(0));
+        assert!(uses_proxy(7890));
+    }
 }

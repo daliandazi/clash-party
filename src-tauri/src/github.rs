@@ -58,6 +58,15 @@ fn arch() -> &'static str {
     }
 }
 
+/// 从 app config 里取 `githubProxy`（对照 updater 里的读取逻辑），缺省为空字符串。
+fn github_proxy_from_config(config: &serde_json::Value) -> String {
+    config
+        .get("githubProxy")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
 /// 下载 URL 的代理前缀列表（与 `buildDownloadUrls` 一致）。
 fn build_download_urls(github_url: &str, proxy_pref: &str) -> Vec<String> {
     if proxy_pref == "direct" {
@@ -314,8 +323,15 @@ async fn install_mihomo_core_impl(version: &str) -> Result<(), String> {
         }
     }
 
-    // 下载
-    let urls = build_download_urls(&download_url, "");
+    // 下载（对照 TS `downloadGitHubAsset`：尊重用户的 githubProxy 偏好）
+    let proxy_pref = match crate::events::latest_app_handle() {
+        Some(app) => crate::config::app::get_app_config_value(&app, false)
+            .await
+            .map(|c| github_proxy_from_config(&c))
+            .unwrap_or_default(),
+        None => String::new(),
+    };
+    let urls = build_download_urls(&download_url, &proxy_pref);
     let bytes = try_download(&urls, 30).await?;
     if let Err(e) = std::fs::write(&temp, &bytes) {
         cleanup_temp_file(&temp);
@@ -459,5 +475,21 @@ mod tests {
     #[test]
     fn cache_key_joins_owner_repo() {
         assert_eq!(cache_key("MetaCubeX", "mihomo"), "MetaCubeX/mihomo");
+    }
+
+    #[test]
+    fn github_proxy_from_config_reads_pref() {
+        use serde_json::json;
+        assert_eq!(github_proxy_from_config(&json!({})), "");
+        assert_eq!(
+            github_proxy_from_config(&json!({ "githubProxy": "direct" })),
+            "direct"
+        );
+        assert_eq!(
+            github_proxy_from_config(&json!({ "githubProxy": "https://p.example" })),
+            "https://p.example"
+        );
+        // 非字符串值回退为空。
+        assert_eq!(github_proxy_from_config(&json!({ "githubProxy": 123 })), "");
     }
 }

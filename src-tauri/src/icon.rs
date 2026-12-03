@@ -192,6 +192,9 @@ pub async fn get_icon_data_url<R: Runtime>(
     }
     #[cfg(not(target_os = "macos"))]
     {
+        // 已知限制（审查 m9-04）：Windows/Linux 的应用图标提取（PE .rsrc 解析 / .desktop 主题
+        // 图标解析，对照 `src/main/utils/icon.ts` 的 file-icon-info 与 hicolor 解析）尚未在
+        // Rust 侧实现，非 macOS 平台目前返回空字符串。此为平台性功能缺口，暂保持为空。
         let _ = app_path;
         Ok(String::new())
     }

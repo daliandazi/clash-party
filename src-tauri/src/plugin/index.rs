@@ -216,10 +216,16 @@ async fn finish_login<R: Runtime>(
 }
 
 /// `sanitizeLoginError`：脱敏登录错误，避免网关 host / DNS / TLS 细节经 IPC 泄露。
+/// 对照 TS `sanitizeLoginError`：任何 `GatewayError`（Display 为 `"{kind}: {message}"`）中
+/// `revoked` → REVOKED，其余 kind（retired/unreachable/transient）→ NETWORK，
+/// 非 GatewayError → FAILED。
 fn sanitize_login_error(e: String) -> String {
-    if e.contains("revoked") {
+    if e.starts_with("revoked:") {
         "PLUGIN_LOGIN_REVOKED".to_string()
-    } else if e.contains("network") {
+    } else if e.starts_with("retired:")
+        || e.starts_with("unreachable:")
+        || e.starts_with("transient:")
+    {
         "PLUGIN_LOGIN_NETWORK".to_string()
     } else {
         "PLUGIN_LOGIN_FAILED".to_string()
@@ -787,16 +793,26 @@ mod tests {
     #[test]
     fn sanitize_maps_error_kinds() {
         assert_eq!(
-            sanitize_login_error("revoked".into()),
+            sanitize_login_error("revoked: device revoked".into()),
             "PLUGIN_LOGIN_REVOKED"
         );
+        // 任何非 revoked 的 GatewayError（retired/unreachable/transient）都映射为 NETWORK。
         assert_eq!(
-            sanitize_login_error("gateway status 500".into()),
-            "PLUGIN_LOGIN_FAILED"
+            sanitize_login_error("transient: gateway status 500".into()),
+            "PLUGIN_LOGIN_NETWORK"
         );
         assert_eq!(
-            sanitize_login_error("network".into()),
+            sanitize_login_error("unreachable: ENOTFOUND".into()),
             "PLUGIN_LOGIN_NETWORK"
+        );
+        assert_eq!(
+            sanitize_login_error("retired: gateway retired".into()),
+            "PLUGIN_LOGIN_NETWORK"
+        );
+        // 非 GatewayError（如 vault 不可用）映射为 FAILED。
+        assert_eq!(
+            sanitize_login_error("VAULT_UNAVAILABLE".into()),
+            "PLUGIN_LOGIN_FAILED"
         );
     }
 
