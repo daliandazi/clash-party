@@ -49,8 +49,6 @@ mod tray;
 mod updater;
 mod yaml;
 
-use std::time::Duration;
-
 use tauri::Manager;
 
 pub fn run() {
@@ -266,10 +264,6 @@ pub fn run() {
                 log::error!("create popover window failed: {e}");
             }
 
-            if let Some(w) = app.get_webview_window("main") {
-                glass::apply(&w);
-            }
-
             // 阶段 4a：启动 rust-bridge 反向通道，拿到端口/token 后再启动 node-backend。
             // L2：Rust 初始化（建目录/默认配置/迁移，对应 Node 的 initBasic），完成后驱动内核启动。
             let app_for_init = app_handle.clone();
@@ -357,17 +351,6 @@ pub fn run() {
 
             // 网络切换（换 Wi-Fi / 断网重连）后内核可能还绑着旧网卡，探测不通就重启内核
             network_watch::start(app_handle.clone());
-
-            let app_for_fallback = app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(Duration::from_secs(6)).await;
-                if let Some(w) = app_for_fallback.get_webview_window("main")
-                    && !w.is_visible().unwrap_or(true)
-                {
-                    log::info!("Fallback: showing main window after timeout");
-                    commands::show_main(&app_for_fallback);
-                }
-            });
 
             Ok(())
         });

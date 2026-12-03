@@ -7,13 +7,35 @@ use crate::paths;
 
 const MAIN: &str = "main";
 
+/// 主窗口按需创建：日常操作都在托盘弹窗里，只有从设置打开完整页面时才需要它，
+/// 不在启动时加载能省下一个 WebView（实测约 140 MB）。配置取自 tauri.conf.json（create: false）。
+fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, String> {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        return Ok(w);
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == MAIN)
+        .cloned()
+        .ok_or_else(|| "main window config not found".to_string())?;
+    let w = tauri::WebviewWindowBuilder::from_config(app, &config)
+        .map_err(|e| e.to_string())?
+        .build()
+        .map_err(|e| e.to_string())?;
+    crate::glass::apply(&w);
+    Ok(w)
+}
+
 fn main_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, String> {
     app.get_webview_window(MAIN)
         .ok_or_else(|| "main window not found".to_string())
 }
 
 pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(w) = app.get_webview_window(MAIN) {
+    if let Ok(w) = ensure_main_window(app) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -96,7 +118,7 @@ pub fn trigger_main_window_force<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn trigger_main<R: Runtime>(app: &AppHandle<R>, force: Option<bool>) -> Result<(), String> {
-    let w = main_window(app)?;
+    let w = ensure_main_window(app)?;
     let behavior = read_trigger_behavior(&paths::app_config_path(&paths::data_dir(app)?));
     let visible = w.is_visible().unwrap_or(false);
     if should_hide(force.unwrap_or(false), &behavior, visible) {
@@ -144,8 +166,20 @@ pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
 /// 从托盘弹窗打开主窗口的某个页面：显示主窗口并让主窗口跳转到指定路由。
 #[tauri::command]
 pub fn navigate_main_window<R: Runtime>(app: AppHandle<R>, route: String) {
+    // 主窗口可能刚创建、前端还没加载完：用 URL hash 直接打开目标页，已加载时再发事件
+    let fresh = app.get_webview_window(MAIN).is_none();
     show_main(&app);
-    let _ = app.emit_to(MAIN, "popoverNavigate", route);
+    crate::popover::hide(&app);
+    if fresh {
+        if let Some(w) = app.get_webview_window(MAIN)
+            && let Ok(mut url) = w.url()
+        {
+            url.set_fragment(Some(route.trim_start_matches('#')));
+            let _ = w.navigate(url);
+        }
+    } else {
+        let _ = app.emit_to(MAIN, "popoverNavigate", route);
+    }
 }
 
 #[cfg(test)]
