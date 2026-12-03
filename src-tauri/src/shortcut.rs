@@ -116,6 +116,11 @@ fn shortcut_for_action(config: &AppConfig, action: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// m7-06：判断 action 是否是已知快捷键动作（供 register_shortcut 拒绝未知 action）。
+pub fn is_known_action(action: &str) -> bool {
+    SHORTCUT_SPECS.iter().any(|s| s.action == action)
+}
+
 /// 读取 config.yaml 并返回各 action 当前配置的非空快捷键。
 fn configured_shortcuts<R: Runtime>(app: &AppHandle<R>) -> AppConfig {
     match paths::data_dir(app) {
@@ -129,10 +134,9 @@ fn language<R: Runtime>(app: &AppHandle<R>) -> String {
 }
 
 fn notify<R: Runtime>(app: &AppHandle<R>, key: &str) {
+    // m7-07：与 TS 一致，通知始终弹（缺 locale key 时至少显示原始 key），而不是静默丢弃。
     let title = i18n::t(&language(app), key);
-    if !title.is_empty() && title != key {
-        let _ = app.notification().builder().title(title).show();
-    }
+    let _ = app.notification().builder().title(title).show();
 }
 
 async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
@@ -147,28 +151,32 @@ async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
         "triggerSysProxyShortcut" => {
             let config = configured_shortcuts(app);
             let enable = !config.sys_proxy.enable;
-            // 与 shortcut.ts 一致：先改系统代理，再改配置；成功才弹通知和发事件；最后刷新托盘。
-            let data_dir = paths::data_dir(app).unwrap_or_default();
-            let sysproxy_ok = crate::sysproxy::trigger_sys_proxy(data_dir, enable, false, None)
-                .await
-                .is_ok();
-            let ok = sysproxy_ok
-                && crate::config::app::patch_app_config_impl(
-                    app,
-                    json!({ "sysProxy": { "enable": enable } }),
-                )
-                .await
-                .is_ok();
-            if ok {
-                notify(
-                    app,
-                    if enable {
-                        "common.notification.systemProxyEnabled"
-                    } else {
-                        "common.notification.systemProxyDisabled"
-                    },
-                );
-                events::notify(app, "appConfigUpdated");
+            // m7-01：与 shortcut.ts 一致走 checked 路径；开启前确认内核在 mixed-port 监听，
+            // 失败时不改配置、不启用系统代理，并如实弹通知（而不是指向死端口导致断网）。
+            match crate::sysproxy::trigger_sys_proxy_checked_inner(app, enable).await {
+                Ok(()) => {
+                    let ok = crate::config::app::patch_app_config_impl(
+                        app,
+                        json!({ "sysProxy": { "enable": enable } }),
+                    )
+                    .await
+                    .is_ok();
+                    if ok {
+                        notify(
+                            app,
+                            if enable {
+                                "common.notification.systemProxyEnabled"
+                            } else {
+                                "common.notification.systemProxyDisabled"
+                            },
+                        );
+                        events::notify(app, "appConfigUpdated");
+                    }
+                }
+                Err(e) => {
+                    log::warn!("Failed to trigger system proxy via shortcut: {e}");
+                    let _ = app.notification().builder().title(e).show();
+                }
             }
             tray::rebuild_tray_menu(app);
             tray::refresh_tray_icon(app);
@@ -252,6 +260,12 @@ pub async fn register_shortcut<R: Runtime>(
     new_shortcut: Option<String>,
     action: String,
 ) -> Result<bool, String> {
+    // m7-06：未知 action 直接报错（与 TS 的 throw new Error('Unknown action') 一致），
+    // 避免把拼写错误的 action 注册成一个什么都不做的死热键。
+    if !is_known_action(&action) {
+        return Err(format!("Unknown action: {action}"));
+    }
+
     let old = old_shortcut.unwrap_or_default();
     let new = new_shortcut.unwrap_or_default();
 
@@ -367,5 +381,26 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(shortcut_for_action(&cfg, "showWindowShortcut"), None);
+    }
+
+    #[test]
+    fn unknown_action_is_rejected() {
+        // m7-06：十个已知 action 都接受，未知的拼写错误/空串必须拒绝。
+        for a in [
+            "showWindowShortcut",
+            "showFloatingWindowShortcut",
+            "triggerSysProxyShortcut",
+            "triggerTunShortcut",
+            "ruleModeShortcut",
+            "globalModeShortcut",
+            "directModeShortcut",
+            "quitWithoutCoreShortcut",
+            "restartAppShortcut",
+            "copyEnvShortcut",
+        ] {
+            assert!(is_known_action(a), "{a} 应该已知");
+        }
+        assert!(!is_known_action("bogusAction"));
+        assert!(!is_known_action(""));
     }
 }

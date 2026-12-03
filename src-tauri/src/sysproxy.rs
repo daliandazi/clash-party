@@ -666,13 +666,37 @@ async fn bind_mixed_port(
     Ok(None)
 }
 
+/// `ensureMixedPortListening` 的核心决策（纯函数，可单测）：把「查询内核运行时 mixed-port
+/// 的结果」映射成是否放行开启系统代理。
+///
+/// - `query_failed`：查询内核运行时配置失败（内核不可达）→ coreNotRunning 错误。
+/// - `actual_port` 为 None：内核没有返回 mixed-port → coreNotRunning 错误。
+/// - `actual_port` 与期望不一致：内核没在期望端口监听 → mixedPortUnavailable 错误。
+///
+/// 两个错误参数是已解析的 i18n 文案，从而把网络/翻译从决策逻辑中剥离，便于单测。
+pub fn ensure_mixed_port_listening(
+    query_failed: bool,
+    actual_port: Option<u16>,
+    expected_port: u16,
+    core_not_running_msg: &str,
+    mixed_port_unavailable_msg: &str,
+) -> Result<(), String> {
+    if query_failed || actual_port.is_none() {
+        return Err(core_not_running_msg.to_string());
+    }
+    if needs_mixed_port_rebind(actual_port, expected_port) {
+        return Err(mixed_port_unavailable_msg.to_string());
+    }
+    Ok(())
+}
+
 /// 开启前确认内核确实在 mixed-port 上监听，否则返回 i18n 错误文本。
-#[tauri::command]
-pub async fn trigger_sys_proxy_checked<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
+/// 供前端命令 `trigger_sys_proxy_checked` 与托盘/快捷键的系统代理开关共用。
+pub async fn trigger_sys_proxy_checked_inner<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     enable: bool,
 ) -> Result<(), String> {
-    let data_dir = crate::paths::data_dir(&app)?;
+    let data_dir = crate::paths::data_dir(app)?;
 
     if enable {
         let expected_port = {
@@ -680,35 +704,40 @@ pub async fn trigger_sys_proxy_checked<R: tauri::Runtime>(
             mihomo.mixed_port()
         };
 
-        let actual_port = match bind_mixed_port(expected_port, 2, 300).await {
-            Ok(p) => p,
+        let lang = app_config::read_app_config(&crate::paths::app_config_path(&data_dir))
+            .language()
+            .to_string();
+        let core_not_running = crate::i18n::t(&lang, "mihomo.error.coreNotRunning");
+        let mixed_port_unavailable = crate::i18n::t(&lang, "mihomo.error.mixedPortUnavailable")
+            .replace("{{port}}", &expected_port.to_string());
+
+        let (query_failed, actual_port) = match bind_mixed_port(expected_port, 2, 300).await {
+            Ok(p) => (false, p),
             Err(e) => {
                 log::warn!("Failed to query core runtime config: {e}");
-                let lang = app_config::read_app_config(&crate::paths::app_config_path(&data_dir))
-                    .language()
-                    .to_string();
-                return Err(crate::i18n::t(&lang, "mihomo.error.coreNotRunning"));
+                (true, None)
             }
         };
 
-        let Some(actual_port) = actual_port else {
-            log::warn!("Core runtime config returned no mixed-port");
-            let lang = app_config::read_app_config(&crate::paths::app_config_path(&data_dir))
-                .language()
-                .to_string();
-            return Err(crate::i18n::t(&lang, "mihomo.error.coreNotRunning"));
-        };
-        if needs_mixed_port_rebind(Some(actual_port), expected_port) {
-            let lang = app_config::read_app_config(&crate::paths::app_config_path(&data_dir))
-                .language()
-                .to_string();
-            let msg = crate::i18n::t(&lang, "mihomo.error.mixedPortUnavailable")
-                .replace("{{port}}", &expected_port.to_string());
-            return Err(msg);
-        }
+        ensure_mixed_port_listening(
+            query_failed,
+            actual_port,
+            expected_port,
+            &core_not_running,
+            &mixed_port_unavailable,
+        )?;
     }
 
     trigger_sys_proxy(data_dir, enable, false, None).await
+}
+
+/// 开启前确认内核确实在 mixed-port 上监听，否则返回 i18n 错误文本。
+#[tauri::command]
+pub async fn trigger_sys_proxy_checked<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    enable: bool,
+) -> Result<(), String> {
+    trigger_sys_proxy_checked_inner(&app, enable).await
 }
 
 /// 退出清理：force 关闭系统代理（helper 超时 750ms）。
@@ -771,6 +800,34 @@ mod tests {
         assert!(needs_mixed_port_rebind(Some(7891), 7890));
         assert!(needs_mixed_port_rebind(None, 7890));
         assert_eq!(mixed_port_patch(7890), json!({ "mixed-port": 7890 }));
+    }
+
+    #[test]
+    fn ensure_mixed_port_listening_blocks_dead_port() {
+        // m7-01：内核不可达 / 没返回端口 / 端口不符时拒绝开启，只有端口一致才放行。
+        let running = "内核未运行";
+        let unavailable = "端口 {{port}} 不可用".replace("{{port}}", "7890");
+
+        // 查询失败 → coreNotRunning
+        assert_eq!(
+            ensure_mixed_port_listening(true, None, 7890, running, &unavailable),
+            Err(running.to_string())
+        );
+        // 返回了 None（内核没有 mixed-port）→ coreNotRunning
+        assert_eq!(
+            ensure_mixed_port_listening(false, None, 7890, running, &unavailable),
+            Err(running.to_string())
+        );
+        // 端口不符 → mixedPortUnavailable
+        assert_eq!(
+            ensure_mixed_port_listening(false, Some(7891), 7890, running, &unavailable),
+            Err(unavailable.clone())
+        );
+        // 端口一致 → 放行
+        assert_eq!(
+            ensure_mixed_port_listening(false, Some(7890), 7890, running, &unavailable),
+            Ok(())
+        );
     }
 
     #[test]

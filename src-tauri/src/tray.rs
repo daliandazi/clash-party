@@ -11,6 +11,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::app_config::{self, AppConfig, TrayIconStatus};
@@ -171,6 +172,12 @@ fn image_from_bytes(bytes: &[u8]) -> Option<tauri::image::Image<'static>> {
 }
 
 /// 解析自定义图标（`data:image/...;base64,` 或文件路径），失败返回 None。
+///
+/// m7-03 说明：`tauri::image::Image::from_bytes` 通过 `image` 的 `image-png`/`image-ico`
+/// feature 支持 PNG 与 ICO 解码（ICO 已可用）。但 ICNS 不在其中，且无 `sips` 等系统命令可
+/// 以在不引入重依赖的情况下转码；所以 `.icns` 目前仍会静默失败回退到内置图标（与 Electron
+/// 的 createMacIconImage 相比是已知缺口）。m7-04/05：`tauri::image::Image` 没有 resize /
+/// 多 scale representation 接口，HiDPI 多尺度与 16pt 缩放均未实现，暂保持原样。
 fn load_custom_icon(source: &str) -> Option<tauri::image::Image<'static>> {
     let bytes: Vec<u8> = if let Some(rest) = source.strip_prefix("data:image/") {
         let b64 = rest.split(',').nth(1)?;
@@ -753,8 +760,15 @@ async fn switch_mode<R: Runtime>(app: &AppHandle<R>, mode: &str) {
 }
 
 async fn toggle_sysproxy<R: Runtime>(app: &AppHandle<R>, enable: bool) {
-    let data_dir = paths::data_dir(app).unwrap_or_default();
-    let _ = crate::sysproxy::trigger_sys_proxy(data_dir, enable, false, None).await;
+    // m7-01：与 TS 的 triggerSysProxyChecked 一致，开启前先确认内核在 mixed-port 监听，
+    // 失败时如实报错且不改配置，避免系统代理指向死端口导致无声断网。
+    if let Err(e) = crate::sysproxy::trigger_sys_proxy_checked_inner(app, enable).await {
+        log::warn!("Failed to toggle system proxy: {e}");
+        let _ = app.notification().builder().title(e).show();
+        rebuild_tray_menu(app);
+        refresh_tray_icon(app);
+        return;
+    }
     let _ =
         crate::config::app::patch_app_config_impl(app, json!({ "sysProxy": { "enable": enable } }))
             .await;
@@ -771,15 +785,21 @@ async fn toggle_tun<R: Runtime>(app: &AppHandle<R>, enable: bool) {
             Ok(true)
         );
         if !has_perms {
-            let granted = if cfg!(windows) {
-                crate::permissions::restart_as_admin(app.clone(), true)
+            if cfg!(windows) {
+                // m7-08：与 TS 一致，Windows 上 restart_as_admin 已调度提权重启并 app.exit(0)，
+                // 不能再继续 patch 配置（由即将退出的进程写配置会与退出赛跑）。
+                let granted = crate::permissions::restart_as_admin(app.clone(), true)
                     .await
-                    .is_ok()
-            } else {
-                crate::permissions::request_tun_permissions(app.clone())
-                    .await
-                    .is_ok()
-            };
+                    .is_ok();
+                if !granted {
+                    rebuild_tray_menu(app);
+                    refresh_tray_icon(app);
+                }
+                return;
+            }
+            let granted = crate::permissions::request_tun_permissions(app.clone())
+                .await
+                .is_ok();
             if !granted {
                 rebuild_tray_menu(app);
                 refresh_tray_icon(app);
@@ -874,7 +894,7 @@ pub fn refresh_tray_icon<R: Runtime>(app: &AppHandle<R>) {
         && let Some(img) = load_custom_icon(&source)
     {
         let _ = tray.set_icon(Some(img));
-        let _ = tray.set_tooltip(Some(build_tooltip(&config, mihomo, true)));
+        let _ = tray.set_tooltip(Some(build_tooltip(&config, &mihomo, true)));
         return;
     }
 
@@ -882,7 +902,7 @@ pub fn refresh_tray_icon<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(target_os = "macos")]
     {
         if mac_traffic_icon_enabled() {
-            let _ = tray.set_tooltip(Some(build_tooltip(&config, mihomo, false)));
+            let _ = tray.set_tooltip(Some(build_tooltip(&config, &mihomo, false)));
             return;
         }
     }
@@ -895,14 +915,20 @@ pub fn refresh_tray_icon<R: Runtime>(app: &AppHandle<R>) {
     if let Some(img) = image_from_bytes(icon_bytes(final_status)) {
         let _ = tray.set_icon(Some(img));
     }
-    let _ = tray.set_tooltip(Some(build_tooltip(&config, mihomo, false)));
+    let _ = tray.set_tooltip(Some(build_tooltip(&config, &mihomo, false)));
 }
 
-fn build_tooltip(config: &AppConfig, mihomo: app_config::MihomoConfig, custom: bool) -> String {
+/// 用显式传入的模式/sysproxy/tun 状态构造 tooltip，供 `refresh_tray_icon` 与
+/// `update_tray_icon_immediate` 共用（immediate 不会重新读内核状态，要用传入的布尔值）。
+fn build_tooltip_with_state(
+    config: &AppConfig,
+    mode: &str,
+    sys_proxy_enabled: bool,
+    tun_enabled: bool,
+    custom: bool,
+) -> String {
     let lang = config.language();
-    let mode = mode_label(lang, mihomo.mode());
-    let sys = config.sys_proxy.enable;
-    let tun = mihomo.tun_enabled();
+    let mode = mode_label(lang, mode);
     let on = i18n::t(lang, "tray.tooltip.enabled");
     let off = i18n::t(lang, "tray.tooltip.disabled");
     let mut lines = vec![
@@ -910,12 +936,12 @@ fn build_tooltip(config: &AppConfig, mihomo: app_config::MihomoConfig, custom: b
         format!(
             "{}: {}",
             i18n::t(lang, "tray.systemProxy"),
-            if sys { &on } else { &off }
+            if sys_proxy_enabled { &on } else { &off }
         ),
         format!(
             "{}: {}",
             i18n::t(lang, "tray.tun"),
-            if tun { &on } else { &off }
+            if tun_enabled { &on } else { &off }
         ),
     ];
     if custom {
@@ -927,6 +953,16 @@ fn build_tooltip(config: &AppConfig, mihomo: app_config::MihomoConfig, custom: b
         out.push_str(&l);
     }
     out
+}
+
+fn build_tooltip(config: &AppConfig, mihomo: &app_config::MihomoConfig, custom: bool) -> String {
+    build_tooltip_with_state(
+        config,
+        mihomo.mode(),
+        config.sys_proxy.enable,
+        mihomo.tun_enabled(),
+        custom,
+    )
 }
 
 /// mihomo traffic 流更新托盘 tooltip（非 Linux），与 TS `mihomoTraffic` 的 tray.setToolTip 一致。
@@ -1006,14 +1042,36 @@ pub fn update_tray_icon_immediate<R: Runtime>(
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let (config, _, _) = load_config(&app);
+    let (config, mihomo, _) = load_config(&app);
     let status = app_config::calculate_tray_icon_status(sys_proxy_enabled, tun_enabled);
+    // m7-02：tooltip 也要用传入的 sysproxy/tun 状态刷新，与 TS updateTrayToolTip 一致。
+    let tooltip = |custom: bool| {
+        build_tooltip_with_state(
+            &config,
+            mihomo.mode(),
+            sys_proxy_enabled,
+            tun_enabled,
+            custom,
+        )
+    };
+
     if let Some(source) = custom_icon_for_status(&config, status)
         && let Some(img) = load_custom_icon(&source)
     {
         let _ = tray.set_icon(Some(img));
+        let _ = tray.set_tooltip(Some(tooltip(true)));
         return;
     }
+
+    // macOS 流量图标开启时由 trayIconUpdate 负责
+    #[cfg(target_os = "macos")]
+    {
+        if mac_traffic_icon_enabled() {
+            let _ = tray.set_tooltip(Some(tooltip(false)));
+            return;
+        }
+    }
+
     let final_status = if config.disable_tray_icon_color() {
         TrayIconStatus::White
     } else {
@@ -1022,6 +1080,7 @@ pub fn update_tray_icon_immediate<R: Runtime>(
     if let Some(img) = image_from_bytes(icon_bytes(final_status)) {
         let _ = tray.set_icon(Some(img));
     }
+    let _ = tray.set_tooltip(Some(tooltip(false)));
 }
 
 /// 前端 `bridge.send('trayIconUpdate', png, enabled)` 路由过来的命令。
@@ -1216,5 +1275,26 @@ mod tests {
         assert_eq!(mode_label("en-US", "direct"), "Direct Mode");
         assert_eq!(mode_label("en-US", "rule"), "Rule Mode");
         assert_eq!(mode_label("en-US", "other"), "Rule Mode");
+    }
+
+    #[test]
+    fn tooltip_reflects_passed_sysproxy_tun_state() {
+        // m7-02：immediate 刷新使用传入的布尔值构造 tooltip，而不是读配置/内核。
+        let cfg = AppConfig {
+            language: Some("en-US".into()),
+            sys_proxy: app_config::SysProxyConfig {
+                enable: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // 用传入的 sysproxy=true/tun=false 覆盖配置里的 sysproxy=false
+        let tip = build_tooltip_with_state(&cfg, "rule", true, false, false);
+        assert!(tip.contains("System Proxy: On"), "{tip}");
+        assert!(tip.contains("TUN: Off"), "{tip}");
+
+        let tip = build_tooltip_with_state(&cfg, "rule", false, true, false);
+        assert!(tip.contains("System Proxy: Off"), "{tip}");
+        assert!(tip.contains("TUN: On"), "{tip}");
     }
 }
