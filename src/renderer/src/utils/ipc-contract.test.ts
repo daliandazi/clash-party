@@ -190,6 +190,7 @@ const RENDERER_LISTENED_EVENTS: Record<string, string> = {
   mihomoLogs: 'logs.tsx',
   mihomoConnections: 'network-topology / connections / use-traffic-logger',
   delayBatchProgress: 'popover 批量测速进度（T2）',
+  popoverNavigate: 'App.tsx（托盘弹窗跨窗口跳转）',
   openPluginFile: 'plugin-file-open',
   updateDownloadProgress: 'updater-modal',
   languageChanged: 'i18n.ts / dayjs.ts'

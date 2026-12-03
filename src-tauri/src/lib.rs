@@ -83,6 +83,7 @@ pub fn run() {
             commands::open_devtools,
             commands::relaunch_app,
             commands::quit_app,
+            commands::navigate_main_window,
             system::get_version,
             system::get_platform,
             system::read_text_file,

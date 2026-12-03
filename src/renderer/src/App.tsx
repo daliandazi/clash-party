@@ -8,6 +8,7 @@ import routes, { useDeferredRoutePreload } from '@renderer/routes'
 import UpdaterButton from '@renderer/components/updater/updater-button'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { applyTheme, setNativeTheme, setTitleBarOverlay } from '@renderer/utils/ipc'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '@renderer/utils/bridge'
 import { platform } from '@renderer/utils/init'
 import { hasMacOverlayTitleBar } from '@renderer/utils/desktop-behavior'
 import type { TitleBarOverlayOptions } from './types/runtime'
@@ -75,6 +76,17 @@ const App: React.FC = () => {
     const unsubscribe = subscribePluginFile(openPluginImport)
     if (hasPendingPluginFile()) openPluginImport()
     return unsubscribe
+  }, [navigate])
+
+  // 托盘弹窗的二级入口（DNS/日志/规则…）通过 popoverNavigate 事件让主窗口跳转。
+  useEffect(() => {
+    const handler = (_event: unknown, route: unknown): void => {
+      if (typeof route === 'string' && route.startsWith('/')) {
+        navigate(route)
+      }
+    }
+    ipcOn('popoverNavigate', handler)
+    return () => ipcRemoveListener('popoverNavigate', handler)
   }, [navigate])
 
   const setTitlebar = useCallback((): void => {

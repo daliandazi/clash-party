@@ -1,0 +1,224 @@
+/**
+ * 开发用 mock bridge：在没有 window.__TAURI__ 时（vite dev / 无头截图 ?mock）注入模拟 IPC，
+ * 让 PopoverApp 能独立渲染。
+ *
+ * 不会在运行期被用户触发：仅在 import.meta.env.DEV 或 URL 带 ?mock 时由 popover.tsx 动态引入。
+ */
+
+type ListenHandler<T = unknown> = (event: { event: string; id: number; payload: T }) => void
+
+interface MockListenerEntry {
+  channel: string
+  handler: ListenHandler
+}
+
+const listeners: MockListenerEntry[] = []
+
+function emit(channel: string, payload: unknown): void {
+  for (const l of listeners) {
+    if (l.channel === channel) {
+      l.handler({ event: channel, id: 0, payload: payload as never })
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 模拟数据
+// ---------------------------------------------------------------------------
+
+const now = Date.now()
+
+const appConfig: Partial<IAppConfig> = {
+  appTheme: 'system',
+  sysProxy: { enable: true },
+  showTraffic: true
+}
+
+const controledMihomoConfig: Partial<IMihomoConfig> = {
+  mode: 'rule',
+  tun: { enable: false },
+  dns: { enable: true, 'enhanced-mode': 'fake-ip' },
+  sniffer: { enable: false }
+}
+
+const profileConfig: IProfileConfig = {
+  current: 'ky',
+  items: [
+    {
+      id: 'ky',
+      type: 'remote',
+      name: 'ky',
+      url: 'https://example.com/sub',
+      updated: now - 2 * 3600 * 1000,
+      extra: {
+        upload: 10 * 1024 * 1024 * 1024,
+        download: 15 * 1024 * 1024 * 1024,
+        total: 300 * 1024 * 1024 * 1024,
+        expire: Math.floor(now / 1000) + 85 * 24 * 3600
+      }
+    },
+    {
+      id: 'yt',
+      type: 'remote',
+      name: '悠兔',
+      url: 'https://example.com/sub2',
+      updated: now - 13 * 24 * 3600 * 1000,
+      extra: {
+        upload: 2 * 1024 * 1024 * 1024,
+        download: 1 * 1024 * 1024 * 1024,
+        total: 150 * 1024 * 1024 * 1024,
+        expire: Math.floor(now / 1000) + 13 * 24 * 3600
+      }
+    }
+  ]
+}
+
+const nodes = (): { name: string; type: string; delay: number; alive: boolean }[] => [
+  { name: 'DIRECT', type: 'Direct', delay: 0, alive: true },
+  { name: 'E-香港1', type: 'Shadowsocks', delay: 141, alive: true },
+  { name: 'E-香港2', type: 'Shadowsocks', delay: 172, alive: true },
+  { name: 'S-香港7', type: 'Shadowsocks', delay: 65, alive: true },
+  { name: 'E-日本1', type: 'Shadowsocks', delay: 86, alive: true },
+  { name: 'E-日本2', type: 'Shadowsocks', delay: 111, alive: true },
+  { name: 'E-日本3', type: 'Shadowsocks', delay: 74, alive: true },
+  { name: 'S-日本5', type: 'Shadowsocks', delay: 240, alive: true },
+  { name: 'E-美国1', type: 'Shadowsocks', delay: 182, alive: true },
+  { name: 'E-新加坡1', type: 'Shadowsocks', delay: 98, alive: true },
+  { name: 'E-台湾1', type: 'Shadowsocks', delay: 88, alive: true },
+  { name: 'E-韩国1', type: 'Shadowsocks', delay: 77, alive: true },
+  { name: '剩余流量 296.6G', type: 'Shadowsocks', delay: 0, alive: false },
+  { name: '订阅到期时间 2026-04', type: 'Shadowsocks', delay: 0, alive: false }
+]
+
+const groups = (): unknown[] => [
+  {
+    name: 'GLOBAL',
+    type: 'Selector',
+    now: 'E-日本1',
+    hidden: false,
+    all: nodes()
+  },
+  {
+    name: '节点选择',
+    type: 'Selector',
+    now: '自动选择',
+    hidden: false,
+    all: [
+      { name: '自动选择', type: 'URLTest', now: 'E-日本1', delay: 0, alive: true },
+      { name: 'E-香港1', type: 'Shadowsocks', delay: 141, alive: true },
+      { name: 'S-香港7', type: 'Shadowsocks', delay: 65, alive: true },
+      { name: 'E-日本1', type: 'Shadowsocks', delay: 86, alive: true },
+      { name: 'E-日本2', type: 'Shadowsocks', delay: 111, alive: true },
+      { name: 'E-日本3', type: 'Shadowsocks', delay: 74, alive: true },
+      { name: 'S-日本5', type: 'Shadowsocks', delay: 240, alive: true },
+      { name: 'E-美国1', type: 'Shadowsocks', delay: 182, alive: true },
+      { name: 'E-新加坡1', type: 'Shadowsocks', delay: 98, alive: true },
+      { name: '剩余流量 296.6G', type: 'Shadowsocks', delay: 0, alive: false }
+    ]
+  }
+]
+
+function historyOf(name: string): { time: string; delay: number }[] {
+  const base = nodes().find((n) => n.name === name)?.delay ?? 80
+  return Array.from({ length: 20 }, (_, i) => ({
+    time: new Date(now - (20 - i) * 3000).toISOString(),
+    delay: base > 0 ? base + Math.round((Math.random() - 0.5) * 40) : 0
+  }))
+}
+
+// ---------------------------------------------------------------------------
+// invoke 后端
+// ---------------------------------------------------------------------------
+
+async function mockInvoke<T>(command: string, args?: unknown): Promise<T> {
+  const a = (args ?? {}) as Record<string, unknown>
+  switch (command) {
+    case 'get_app_config':
+      return structuredClone(appConfig) as T
+    case 'patch_app_config':
+      Object.assign(appConfig, a.patch as object)
+      return undefined as T
+    case 'get_controled_mihomo_config':
+      return structuredClone(controledMihomoConfig) as T
+    case 'patch_controled_mihomo_config':
+      Object.assign(controledMihomoConfig, a.patch as object)
+      return undefined as T
+    case 'get_profile_config':
+      return structuredClone(profileConfig) as T
+    case 'get_current_profile_item':
+      return structuredClone(profileConfig.items.find((i) => i.id === profileConfig.current)) as T
+    case 'add_profile_item': {
+      const item = a.item as IProfileItem
+      profileConfig.items.push(item)
+      return undefined as T
+    }
+    case 'change_current_profile':
+      profileConfig.current = a.id as string
+      return undefined as T
+    case 'mihomo_groups_compact_cmd':
+      return structuredClone(groups()) as T
+    case 'mihomo_group_delay_batch_cmd':
+      return {} as T
+    case 'get_delay_history':
+      return Object.fromEntries(((a.names as string[]) ?? []).map((n) => [n, historyOf(n)])) as T
+    case 'core_uptime_secs_cmd':
+      return 8008 as T
+    case 'set_stream_subscription':
+      return undefined as T
+    case 'trigger_sys_proxy_checked':
+      appConfig.sysProxy = { ...(appConfig.sysProxy ?? {}), enable: a.enable as boolean }
+      return undefined as T
+    case 'mihomo_change_proxy_cmd':
+      return undefined as T
+    case 'quit_app':
+    case 'restart_core_cmd':
+    case 'show_main_window':
+    case 'mihomo_hot_reload_config_cmd':
+      return undefined as T
+    default:
+      return undefined as T
+  }
+}
+
+function mockListen<T>(
+  channel: string,
+  handler: (event: { event: string; id: number; payload: T }) => void
+): Promise<() => void> {
+  const entry: MockListenerEntry = { channel, handler: handler as ListenHandler }
+  listeners.push(entry)
+  return Promise.resolve(() => {
+    const idx = listeners.indexOf(entry)
+    if (idx >= 0) listeners.splice(idx, 1)
+  })
+}
+
+/** 准备模拟 bridge（需在渲染前调用）。 */
+export function setupMockBridge(): void {
+  if (window.__TAURI__) return
+  window.__TAURI__ = {
+    core: {
+      invoke: mockInvoke
+    },
+    event: {
+      listen: mockListen
+    },
+    window: {
+      getCurrentWindow: () => ({
+        startDragging: () => Promise.resolve(),
+        toggleMaximize: () => Promise.resolve(),
+        setTheme: () => Promise.resolve()
+      })
+    }
+  }
+  // 周期性模拟流量，驱动 ↑↓ 速率文本
+  let up = 0
+  let down = 0
+  window.setInterval(() => {
+    up += Math.round((Math.random() - 0.5) * 4096)
+    down += Math.round((Math.random() - 0.5) * 8192)
+    emit('mihomoTraffic', {
+      up: Math.max(1024, up),
+      down: Math.max(2048, down)
+    })
+  }, 1000)
+}

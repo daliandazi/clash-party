@@ -34,6 +34,15 @@ export interface IpcApi {
   mihomoUpgradeUI: () => Promise<void>
   mihomoProxyDelay: (proxy: string, url?: string, provider?: string) => Promise<IMihomoDelay>
   mihomoGroupDelay: (group: string, url?: string) => Promise<IMihomoGroupDelay>
+  mihomoGroupsCompact: (includeHidden?: boolean) => Promise<unknown>
+  mihomoGroupDelayBatch: (
+    group: string,
+    names: string[],
+    url?: string
+  ) => Promise<Record<string, number>>
+  getDelayHistory: (names: string[]) => Promise<Record<string, { time: string; delay: number }[]>>
+  coreUptimeSecs: () => Promise<number | null>
+  setStreamSubscription: (kind: string, active: boolean) => Promise<void>
   patchMihomoConfig: (patch: Partial<IMihomoConfig>) => Promise<void>
   mihomoSmartGroupWeights: (groupName: string) => Promise<Record<string, number>>
   mihomoSmartFlushCache: (configName?: string) => Promise<void>
@@ -166,6 +175,7 @@ export interface IpcApi {
   getImageDataURL: (url: string) => Promise<string>
   relaunchApp: () => Promise<void>
   quitApp: () => Promise<void>
+  navigateMainWindow: (route: string) => Promise<void>
 }
 
 // 使用 Proxy 自动生成 IPC 调用
@@ -198,6 +208,11 @@ export const IPC_API_CHANNELS: readonly string[] = [
   'mihomoUpgradeUI',
   'mihomoProxyDelay',
   'mihomoGroupDelay',
+  'mihomoGroupsCompact',
+  'mihomoGroupDelayBatch',
+  'getDelayHistory',
+  'coreUptimeSecs',
+  'setStreamSubscription',
   'patchMihomoConfig',
   'mihomoSmartGroupWeights',
   'mihomoSmartFlushCache',
@@ -310,7 +325,8 @@ export const IPC_API_CHANNELS: readonly string[] = [
   'measureLatency',
   'getImageDataURL',
   'relaunchApp',
-  'quitApp'
+  'quitApp',
+  'navigateMainWindow'
 ]
 
 // 导出所有 IPC 方法
@@ -334,6 +350,11 @@ export const {
   mihomoUpgradeUI,
   mihomoProxyDelay,
   mihomoGroupDelay,
+  mihomoGroupsCompact,
+  mihomoGroupDelayBatch,
+  getDelayHistory,
+  coreUptimeSecs,
+  setStreamSubscription,
   patchMihomoConfig,
   mihomoSmartGroupWeights,
   mihomoSmartFlushCache,
@@ -460,7 +481,8 @@ export const {
   measureLatency,
   getImageDataURL,
   relaunchApp,
-  quitApp
+  quitApp,
+  navigateMainWindow
 } = ipc
 
 // platform 需要重命名导出

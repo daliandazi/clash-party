@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use serde::Deserialize;
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 use crate::paths;
 
@@ -139,6 +139,13 @@ pub fn relaunch_app<R: Runtime>(app: AppHandle<R>) {
 #[tauri::command]
 pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
     app.exit(0);
+}
+
+/// 从托盘弹窗打开主窗口的某个页面：显示主窗口并让主窗口跳转到指定路由。
+#[tauri::command]
+pub fn navigate_main_window<R: Runtime>(app: AppHandle<R>, route: String) {
+    show_main(&app);
+    let _ = app.emit_to(MAIN, "popoverNavigate", route);
 }
 
 #[cfg(test)]
