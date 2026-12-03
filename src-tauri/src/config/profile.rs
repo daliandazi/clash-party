@@ -38,12 +38,13 @@ fn should_use_default_profile_id(id: &str) -> bool {
     id.is_empty() || id == "default"
 }
 
-/// `getProfileConfig` 核心逻辑。
+/// `getProfileConfig` 核心逻辑（读时把非数组 `items` 归一为 `[]`，对照 TS 自愈）。
 pub async fn get_profile_config_impl<R: Runtime>(
     app: &AppHandle<R>,
     force: bool,
 ) -> Result<Value, String> {
-    load(app, force).await
+    let config = load(app, force).await?;
+    Ok(ensure_items(config))
 }
 
 /// `getProfileConfig` channel。

@@ -112,10 +112,17 @@ fn is_word_char_after(content: &str, pos: usize) -> bool {
 
 /// 解析 YAML 为 `serde_json::Value`（保留非 object 的结果，如标量/数组）。
 /// 与 `parse` 相同但不会把非 object 折叠成 `{}`。
+///
+/// TS 用 `yaml.parse(content, { merge: true })` 开启 `<<` 合并键语义，这里先解析成
+/// `serde_yaml_ng::Value` 并 `apply_merge` 再转回 JSON，保持一致。
 pub fn parse_raw(content: &str) -> Value {
     let processed = preprocess_short_id(content);
-    serde_yaml_ng::from_str::<Value>(&processed)
-        .unwrap_or_else(|_| Value::Object(Default::default()))
+    let mut yaml: serde_yaml_ng::Value = match serde_yaml_ng::from_str(&processed) {
+        Ok(v) => v,
+        Err(_) => return Value::Object(Default::default()),
+    };
+    let _ = yaml.apply_merge();
+    serde_json::to_value(yaml).unwrap_or_else(|_| Value::Object(Default::default()))
 }
 
 /// 解析 YAML 为 `serde_json::Value`。解析失败或空内容返回 `{}`。
@@ -198,5 +205,12 @@ mod tests {
         let s = stringify(&v);
         assert!(s.contains("a: 1"));
         assert_eq!(parse(&s), v);
+    }
+
+    #[test]
+    fn applies_merge_keys() {
+        // TS yaml.parse(..., { merge: true }) 会展开 `<<: *anchor`
+        let v = parse("base: &b { a: 1 }\next: { <<: *b, c: 2 }\n");
+        assert_eq!(v["ext"], json!({"a": 1, "c": 2}));
     }
 }

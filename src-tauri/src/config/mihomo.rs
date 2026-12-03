@@ -8,7 +8,8 @@ use serde_json::Value;
 use tauri::{AppHandle, Runtime};
 
 use super::{
-    deep_merge_defaults, emit_controled_mihomo_config_updated, mihomo_store, store_and_write,
+    deep_merge_defaults, emit_controled_mihomo_config_updated, load_cached, mihomo_store,
+    store_and_write,
 };
 use crate::paths::{data_dir, data_dir_join};
 use crate::template;
@@ -56,26 +57,23 @@ fn sanitize_ports(config: &mut Value) {
 }
 
 /// `getControledMihomoConfig` 核心逻辑（供 tauri 命令与 rust-bridge 共用）。
+/// 对照 TS 的模块级缓存：`force` 或未缓存时读盘并深合并默认值，否则直接返回缓存。
 pub async fn get_controled_mihomo_config_impl<R: Runtime>(
     app: &AppHandle<R>,
     force: bool,
 ) -> Result<Value, String> {
-    let _ = force;
     let dir = data_dir(app)?;
     let path = mihomo_path(&dir);
-    let value = if path.exists() {
-        let data = super::read_to_string(&path)?;
-        let parsed = super::yaml_parse_or(&data, clone_default_controled_mihomo_config());
-        deep_merge_defaults(clone_default_controled_mihomo_config(), &parsed)
-    } else {
-        let defaults = clone_default_controled_mihomo_config();
-        // 首次创建时写盘
-        store_and_write(mihomo_store(), &path, defaults.clone()).await?;
-        defaults
-    };
+    let value = load_cached(
+        mihomo_store(),
+        &path,
+        clone_default_controled_mihomo_config(),
+        force,
+    )
+    .await?;
+    let mut value = deep_merge_defaults(clone_default_controled_mihomo_config(), &value);
 
     // 清理 NaN 端口
-    let mut value = value;
     sanitize_ports(&mut value);
     Ok(value)
 }

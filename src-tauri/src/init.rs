@@ -132,13 +132,15 @@ async fn migrate_tray_settings(
 
 /// 迁移：`migrateRemovePassword` —— 移除 `encryptedPassword`。
 ///
-/// TS 的 `patchAppConfig({ encryptedPassword: undefined })` 经 JSON.stringify 会直接丢弃该键；
+/// TS 只在值 truthy 时迁移（`if (encryptedPassword)`）；`""`/`null`/`false`/`0` 不触发。
 /// 这里用 `null` 等价实现（缺省值语义一致，读取端按 truthiness 判断）。
 async fn migrate_remove_password(
     app: &AppHandle<impl Runtime>,
     config: &Value,
 ) -> Result<bool, String> {
-    if config.get("encryptedPassword").is_some() {
+    if let Some(v) = config.get("encryptedPassword")
+        && !js_falsy(v)
+    {
         crate::config::app::patch_app_config_impl(app, json!({ "encryptedPassword": null }))
             .await?;
         return Ok(true);
@@ -146,20 +148,30 @@ async fn migrate_remove_password(
     Ok(false)
 }
 
+/// 近似 JS 的 truthiness 判断（用于 `!value` 分支）：null/缺失/空串/false/0 为 falsy，
+/// 数组与对象（即便为空）为 truthy。YAML 映射到 JSON 后没有 `undefined`，缺失和 null 等价。
+fn js_falsy(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Bool(b) => !*b,
+        Value::Number(n) => n.as_f64().map(|f| f == 0.0).unwrap_or(false),
+        Value::String(s) => s.is_empty(),
+        Value::Array(_) | Value::Object(_) => false,
+    }
+}
+
 /// 迁移：`migrateMihomoConfig` —— mihomo 配置默认值补齐。
+/// 对齐 TS 的 truthiness：空数组 `[]` 是 truthy，因此 `skip-auth-prefixes: []` 等
+/// 不会被打补丁覆盖；只有 null/缺失（以及 bind-address 的空串）才会补默认值。
 async fn migrate_mihomo_config(
     app: &AppHandle<impl Runtime>,
     config: &Value,
 ) -> Result<bool, String> {
     let mut patches = serde_json::Map::new();
 
-    // skip-auth-prefixes
-    let skip = config
-        .get("skip-auth-prefixes")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    if skip.is_empty() {
+    // skip-auth-prefixes（空数组 `[]` 是 truthy，不补；缺失/null 才补）
+    let skip = config.get("skip-auth-prefixes").and_then(|v| v.as_array());
+    if config.get("skip-auth-prefixes").is_none_or(js_falsy) {
         patches.insert(
             "skip-auth-prefixes".into(),
             Value::Array(
@@ -169,7 +181,8 @@ async fn migrate_mihomo_config(
                     .collect(),
             ),
         );
-    } else if skip.first().and_then(|v| v.as_str()) == Some(DEFAULT_SKIP_AUTH_PREFIXES[0])
+    } else if let Some(skip) = skip
+        && skip.first().and_then(|v| v.as_str()) == Some(DEFAULT_SKIP_AUTH_PREFIXES[0])
         && !skip
             .iter()
             .any(|v| v.as_str() == Some(DEFAULT_SKIP_AUTH_PREFIXES[1]))
@@ -178,18 +191,18 @@ async fn migrate_mihomo_config(
             .iter()
             .map(|s| Value::String((*s).into()))
             .collect();
-        merged.extend(skip.into_iter().skip(1));
+        merged.extend(skip.iter().skip(1).cloned());
         patches.insert("skip-auth-prefixes".into(), Value::Array(merged));
     }
 
-    // 其他默认值
-    if config.get("authentication").is_none() {
+    // 其他默认值（空数组是 truthy，不补；缺失/null 才补）
+    if config.get("authentication").is_none_or(js_falsy) {
         patches.insert("authentication".into(), Value::Array(vec![]));
     }
-    if config.get("bind-address").is_none() {
+    if config.get("bind-address").is_none_or(js_falsy) {
         patches.insert("bind-address".into(), Value::String("*".into()));
     }
-    if config.get("lan-allowed-ips").is_none() {
+    if config.get("lan-allowed-ips").is_none_or(js_falsy) {
         patches.insert(
             "lan-allowed-ips".into(),
             Value::Array(
@@ -200,7 +213,7 @@ async fn migrate_mihomo_config(
             ),
         );
     }
-    if config.get("lan-disallowed-ips").is_none() {
+    if config.get("lan-disallowed-ips").is_none_or(js_falsy) {
         patches.insert("lan-disallowed-ips".into(), Value::Array(vec![]));
     }
 
@@ -223,11 +236,15 @@ async fn migrate_mihomo_config(
         patches.insert("tun".into(), tun);
     }
 
-    // 移除废弃配置
-    if config.get("external-controller-unix").is_some() {
+    // 移除废弃配置（TS 用 undefined 丢键；这里用 null 等价，读端按 truthiness 判断）
+    if let Some(v) = config.get("external-controller-unix")
+        && !js_falsy(v)
+    {
         patches.insert("external-controller-unix".into(), Value::Null);
     }
-    if config.get("external-controller-pipe").is_some() {
+    if let Some(v) = config.get("external-controller-pipe")
+        && !js_falsy(v)
+    {
         patches.insert("external-controller-pipe".into(), Value::Null);
     }
     if config.get("external-controller").is_none() {
@@ -483,5 +500,22 @@ mod tests {
         let config = json!({ "envType": "bash" });
         assert!(config.get("envType").and_then(|v| v.as_str()).is_some());
         assert_eq!(config["envType"], "bash");
+    }
+
+    #[test]
+    fn js_falsy_matches_js_truthiness() {
+        // 空数组 / 空对象是 truthy（JS `![] === false`）
+        assert!(!js_falsy(&json!([])));
+        assert!(!js_falsy(&json!({})));
+        // null / 空串 / false / 0 是 falsy
+        assert!(js_falsy(&Value::Null));
+        assert!(js_falsy(&json!("")));
+        assert!(js_falsy(&json!(false)));
+        assert!(js_falsy(&json!(0)));
+        // 非空数组 / 非空字符串 / true / 非零数字是 truthy
+        assert!(!js_falsy(&json!(["127.0.0.1/32"])));
+        assert!(!js_falsy(&json!("abc")));
+        assert!(!js_falsy(&json!(true)));
+        assert!(!js_falsy(&json!(5)));
     }
 }

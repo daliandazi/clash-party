@@ -34,12 +34,21 @@ async fn update<R: Runtime>(
     Ok(())
 }
 
-/// `getPluginConfig` 核心逻辑。
+/// `getPluginConfig` 核心逻辑（读时把非数组 `items` 归一为 `[]`，对照 TS 自愈）。
 pub async fn get_plugin_config_impl<R: Runtime>(
     app: &AppHandle<R>,
     force: bool,
 ) -> Result<Value, String> {
-    load(app, force).await
+    let config = load(app, force).await?;
+    Ok(ensure_items(config))
+}
+
+/// 非数组 `items` 归一为 `[]`（对照 TS `if (!Array.isArray(cfg.items)) cfg.items = []`）。
+fn ensure_items(mut config: Value) -> Value {
+    if !config.get("items").map(|v| v.is_array()).unwrap_or(false) {
+        config["items"] = Value::Array(Vec::new());
+    }
+    config
 }
 
 /// `getPluginConfig` channel。
@@ -202,6 +211,20 @@ mod tests {
         assert_eq!(
             super::clone_default_plugin_config(),
             serde_json::json!({ "items": [] })
+        );
+    }
+
+    #[test]
+    fn ensure_items_normalizes_non_array() {
+        use serde_json::json;
+        assert_eq!(super::ensure_items(json!({})), json!({ "items": [] }));
+        assert_eq!(
+            super::ensure_items(json!({ "items": null })),
+            json!({ "items": [] })
+        );
+        assert_eq!(
+            super::ensure_items(json!({ "items": ["a"] })),
+            json!({ "items": ["a"] })
         );
     }
 }

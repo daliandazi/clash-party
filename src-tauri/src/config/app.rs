@@ -11,8 +11,10 @@ const DEFAULT_MIN_MAX_LOG_FILE_SIZE_MB: u64 = 1;
 const DEFAULT_MAX_LOG_FILE_SIZE_MB: u64 = 10;
 
 /// `logFile.ts` 的 `normalizeMaxLogFileSizeMB`。
+/// TS 用 `Number(value)` 做强制转换（含 `Number(null)===0`、`Number("")===0`、
+/// `Number("12")===12`、`Number(true)===1` 等），这里对齐同样的语义。
 pub fn normalize_max_log_file_size_mb(value: &Value) -> Value {
-    let num = value.as_f64().or_else(|| value.as_u64().map(|v| v as f64));
+    let num = js_number_coerce(value);
     match num {
         Some(n) if n.is_finite() => {
             let floor = n.floor() as u64;
@@ -20,6 +22,40 @@ pub fn normalize_max_log_file_size_mb(value: &Value) -> Value {
             Value::from(v)
         }
         _ => Value::from(DEFAULT_MAX_LOG_FILE_SIZE_MB),
+    }
+}
+
+/// 近似 JS `Number(value)` 的强制转换（覆盖 JSON 里的常见标量/空数组/空字符串）。
+/// 返回 `None` 表示 NaN（非有限数），调用方按默认值回退。
+fn js_number_coerce(value: &Value) -> Option<f64> {
+    match value {
+        Value::Null => Some(0.0),
+        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => {
+            let t = s.trim();
+            if t.is_empty() {
+                Some(0.0)
+            } else {
+                t.parse::<f64>().ok()
+            }
+        }
+        Value::Array(a) => match a.as_slice() {
+            [] => Some(0.0),
+            [_] => js_number_coerce_primitive(&a[0]),
+            _ => None,
+        },
+        Value::Object(_) => None,
+    }
+}
+
+/// 数组里的单元素去递归；JS `Number([x])` 等于 `Number(x)`（若 x 又是对象，继续按规则）。
+fn js_number_coerce_primitive(value: &Value) -> Option<f64> {
+    match value {
+        Value::Array(a) if a.len() == 1 => js_number_coerce_primitive(&a[0]),
+        Value::Array(_) => None,
+        Value::Object(_) => None,
+        _ => js_number_coerce(value),
     }
 }
 
@@ -152,13 +188,31 @@ mod tests {
             normalize_max_log_file_size_mb(&Value::from(3.9)),
             Value::from(3)
         );
-        // 非数字 / 字符串 / null 回退默认 10
+        // JS Number() 强制转换：null/空串/false → 0 → 下限 1；true → 1；数字字符串 → 对应值
+        assert_eq!(normalize_max_log_file_size_mb(&Value::Null), Value::from(1));
         assert_eq!(
-            normalize_max_log_file_size_mb(&Value::from("abc")),
-            Value::from(10)
+            normalize_max_log_file_size_mb(&Value::String("".into())),
+            Value::from(1)
         );
         assert_eq!(
-            normalize_max_log_file_size_mb(&Value::Null),
+            normalize_max_log_file_size_mb(&Value::Bool(false)),
+            Value::from(1)
+        );
+        assert_eq!(
+            normalize_max_log_file_size_mb(&Value::Bool(true)),
+            Value::from(1)
+        );
+        assert_eq!(
+            normalize_max_log_file_size_mb(&Value::String("12".into())),
+            Value::from(12)
+        );
+        assert_eq!(
+            normalize_max_log_file_size_mb(&Value::Array(vec![])),
+            Value::from(1)
+        );
+        // 非数字字符串回退默认 10
+        assert_eq!(
+            normalize_max_log_file_size_mb(&Value::from("abc")),
             Value::from(10)
         );
     }
