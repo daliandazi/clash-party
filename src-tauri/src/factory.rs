@@ -35,36 +35,89 @@ struct RuntimeState {
 
 static RUNTIME: RwLock<Option<RuntimeState>> = RwLock::new(None);
 
+/// 对照 JS `parseInt(str)`（十进制、可带 +/-、读到首个非数字停止，无数字返回 NaN）。
+fn js_parse_int(s: &str) -> f64 {
+    let t = s.trim();
+    let (sign, rest) = if let Some(r) = t.strip_prefix('-') {
+        (-1.0f64, r)
+    } else if let Some(r) = t.strip_prefix('+') {
+        (1.0f64, r)
+    } else {
+        (1.0f64, t)
+    };
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return f64::NAN;
+    }
+    sign * digits.parse::<f64>().unwrap_or(f64::NAN)
+}
+
+/// 对照 JS `Number(str)`（含十六进制 `0x` 与 `Infinity`）。无法解析返回 NaN。
+fn js_number(s: &str) -> f64 {
+    let t = s.trim();
+    let lower = t.to_lowercase();
+    if lower == "infinity" || lower == "+infinity" {
+        return f64::INFINITY;
+    }
+    if lower == "-infinity" {
+        return f64::NEG_INFINITY;
+    }
+    if (t.starts_with("0x") || t.starts_with("0X")) && t.len() > 2 {
+        if t[2..].chars().all(|c| c.is_ascii_hexdigit()) {
+            return i64::from_str_radix(&t[2..], 16)
+                .map(|v| v as f64)
+                .unwrap_or(f64::NAN);
+        }
+        return f64::NAN;
+    }
+    t.parse::<f64>().unwrap_or(f64::NAN)
+}
+
+/// 对照 JS `Array.splice(start, 0, item)` 的插入索引（负数从尾部倒数，NaN 归零）。
+fn splice_index(pos: f64, len: usize) -> usize {
+    if pos.is_nan() {
+        return 0;
+    }
+    if pos < 0.0 {
+        (len as f64 + pos).max(0.0) as usize
+    } else {
+        pos.min(len as f64) as usize
+    }
+}
+
 /// 处理带偏移量的规则（对照 `processRulesWithOffset`）。
-/// 返回 (normal_rules, insert_rules)。
+/// 返回 (normal_rules, insert_rules)。规则字符串以 `Value::String` 写入，其余元素保持原类型。
 fn process_rules_with_offset(
     rule_strings: &[String],
-    current_rules: &[String],
+    current_rules: &[Value],
     is_append: bool,
-) -> (Vec<String>, Vec<String>) {
-    let mut normal_rules: Vec<String> = Vec::new();
-    let mut rules: Vec<String> = current_rules.to_vec();
+) -> (Vec<Value>, Vec<Value>) {
+    let mut normal_rules: Vec<Value> = Vec::new();
+    let mut rules: Vec<Value> = current_rules.to_vec();
 
     for rule_str in rule_strings {
         let parts: Vec<&str> = rule_str.split(',').collect();
-        let first_is_number = parts
-            .first()
-            .map(|p| !p.trim().is_empty() && p.trim().parse::<i64>().is_ok() && parts.len() >= 3)
-            .unwrap_or(false);
+        // 对照 TS `!isNaN(Number(parts[0])) && parts[0].trim() !== '' && parts.length >= 3`。
+        let first_is_number = match parts.first() {
+            Some(p) if parts.len() >= 3 && !p.trim().is_empty() => !js_number(p).is_nan(),
+            _ => false,
+        };
 
         if first_is_number {
-            let offset = parts[0].trim().parse::<i64>().unwrap_or(0).max(0) as usize;
+            // 对照 TS `parseInt(parts[0])`（与 `Number` 判定分离，如 `1.5`/`0x10`/`5e2`）。
+            let offset = js_parse_int(parts[0]);
             let rule = parts[1..].join(",");
             let insert_position = if is_append {
-                // 后置规则的插入位置：rules.len() - min(offset, len)
-                rules.len().saturating_sub(offset.min(rules.len()))
+                // 后置规则的插入位置：Math.max(0, rules.length - Math.min(offset, rules.length))
+                let inner = offset.min(rules.len() as f64);
+                splice_index((rules.len() as f64 - inner).max(0.0), rules.len())
             } else {
-                // 前置规则的插入位置：min(offset, len)
-                offset.min(rules.len())
+                // 前置规则的插入位置：Math.min(offset, rules.length)
+                splice_index(offset.min(rules.len() as f64), rules.len())
             };
-            rules.insert(insert_position, rule);
+            rules.insert(insert_position, Value::String(rule));
         } else {
-            normal_rules.push(rule_str.clone());
+            normal_rules.push(Value::String(rule_str.clone()));
         }
     }
 
@@ -80,6 +133,38 @@ fn ip_version(host: &str) -> Option<u8> {
         Some(6)
     } else {
         None
+    }
+}
+
+/// 关闭 DNS 覆写且最终无启用的 DNS 时清空 dns-hijack；并删除空的 lan-allowed-ips。
+/// 对照 TS `profile.tun` truthy 与 `!profile['lan-allowed-ips']?.length` 语义。
+fn clean_dns_hijack_and_lan_allowed_ips(profile: &mut Value, control_dns: bool) {
+    // 对照 TS `profile.tun` truthy：tun 为 null/false/0 时不清理 dns-hijack。
+    if !control_dns
+        && profile.get("tun").map(json_truthy).unwrap_or(false)
+        && !profile
+            .get("dns")
+            .and_then(|d| d.get("enable"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        && let Some(tun) = profile.get_mut("tun").and_then(|t| t.as_object_mut())
+    {
+        tun.insert("dns-hijack".to_string(), Value::Array(Vec::new()));
+    }
+
+    // 对照 TS `!profile['lan-allowed-ips']?.length`：
+    // 空数组 / null / 无 length 的值（数字/对象/布尔）均删除。
+    if profile
+        .get("lan-allowed-ips")
+        .map(|v| match v {
+            Value::Array(a) => a.is_empty(),
+            Value::String(s) => s.is_empty(),
+            _ => true,
+        })
+        .unwrap_or(true)
+        && let Some(o) = profile.as_object_mut()
+    {
+        o.remove("lan-allowed-ips");
     }
 }
 
@@ -255,9 +340,11 @@ fn run_override_script(data_dir: &Path, profile: Value, script: &str, override_i
             // 用闭包只接收一个 `Value`（ctx 从 value 上取，lifetime 一致），避免 Ctx 捕获。
             let f = match rquickjs::Function::new(ctx.clone(), move |data: rquickjs::Value| {
                 let ctx = data.ctx().clone();
+                // 对照 TS `JSON.stringify(data)`：undefined 返回 `undefined` 而非 `null`。
                 let json = match ctx.json_stringify(data) {
                     Ok(Some(s)) => s.to_string().unwrap_or_else(|_| "null".to_string()),
-                    _ => "null".to_string(),
+                    Ok(None) => "undefined".to_string(),
+                    Err(_) => "null".to_string(),
                 };
                 write_override_log(&data_dir, &override_id, level, &json, false);
             }) {
@@ -347,6 +434,28 @@ fn run_override_script(data_dir: &Path, profile: Value, script: &str, override_i
     result
 }
 
+/// 从 override 配置项里挑出 global 项（对照 TS `items.filter((item) => item.global)`，任意 truthy）。
+fn global_override_ids(items: &[Value]) -> Vec<String> {
+    items
+        .iter()
+        .filter(|i| json_truthy(i.get("global").unwrap_or(&Value::Null)))
+        .filter_map(|i| i.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .collect()
+}
+
+/// 把 profile 的 `override` 字段（数组/字符串/其它）转成 id 列表。
+/// 对照 TS `?.override ?? []`：非数组（如字符串）会 concat 成单个元素。
+fn coerce_profile_override_ids(override_field: Option<&Value>) -> Vec<String> {
+    match override_field {
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+            .collect(),
+        Some(Value::String(s)) => vec![s.clone()],
+        _ => Vec::new(),
+    }
+}
+
 /// `getOrderedOverrideIds`：返回 (normal, smart)。
 async fn get_ordered_override_ids<R: Runtime>(
     app: &AppHandle<R>,
@@ -360,11 +469,7 @@ async fn get_ordered_override_ids<R: Runtime>(
         .cloned()
         .unwrap_or_default();
 
-    let global_override: Vec<String> = items
-        .iter()
-        .filter(|i| i.get("global").and_then(|g| g.as_bool()).unwrap_or(false))
-        .filter_map(|i| i.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
-        .collect();
+    let global_override = global_override_ids(&items);
 
     let profile_override: Vec<String> = match profile_override_ids {
         Some(ids) => ids.to_vec(),
@@ -372,14 +477,7 @@ async fn get_ordered_override_ids<R: Runtime>(
             let item =
                 crate::config::profile::get_profile_item_impl(app, current.map(|s| s.to_string()))
                     .await?;
-            item.get("override")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
-                        .collect()
-                })
-                .unwrap_or_default()
+            coerce_profile_override_ids(item.get("override"))
         }
     };
 
@@ -415,15 +513,17 @@ async fn apply_overrides<R: Runtime>(
 ) -> Result<Value, String> {
     for ov in override_ids {
         let item = crate::config::overrides::get_override_item_impl(app, ov.clone()).await?;
-        let ext = item
+        // 对照 TS `item?.ext`：读文件用 `item?.ext || 'js'`，但 switch 用原始值——
+        // undefined / 未知 ext 不执行任何覆写（switch 无匹配分支）。
+        let raw_ext = item
             .as_ref()
             .and_then(|i| i.get("ext"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("js")
-            .to_string();
-        let content = read_override_file(data_dir, ov, &ext)?;
-        match ext.as_str() {
-            "js" => {
+            .and_then(|v| v.as_str());
+        // 读文件用 `item?.ext || 'js'`（空串也是 falsy，回退 js）。
+        let read_ext = raw_ext.filter(|e| !e.is_empty()).unwrap_or("js");
+        let content = read_override_file(data_dir, ov, read_ext)?;
+        match raw_ext {
+            Some("js") => {
                 // QuickJS 是同步执行的，放到阻塞线程池，避免占住 tokio worker
                 let dir = data_dir.to_path_buf();
                 let id = ov.clone();
@@ -435,7 +535,7 @@ async fn apply_overrides<R: Runtime>(
                 .await
                 .unwrap_or(profile);
             }
-            "yaml" => {
+            Some("yaml") => {
                 let decrypted =
                     decrypt_age_content(&content, age_secret_key, &format!("override \"{ov}\""))?;
                 let mut patch = yaml::parse(&decrypted);
@@ -452,7 +552,11 @@ async fn apply_overrides<R: Runtime>(
 
 /// `applyRuleOverride`：应用 rules/{id}.yaml。
 async fn apply_rule_override(data_dir: &Path, current: Option<&str>, mut profile: Value) -> Value {
-    let rule_file = match rule_path(data_dir, current.unwrap_or("default")) {
+    // 对照 TS `rulePath(current || 'default')`：空串视为缺失，回退 "default"。
+    let rule_file = match rule_path(
+        data_dir,
+        current.filter(|c| !c.is_empty()).unwrap_or("default"),
+    ) {
         Ok(p) => p,
         Err(_) => return profile,
     };
@@ -471,22 +575,11 @@ async fn apply_rule_override(data_dir: &Path, current: Option<&str>, mut profile
     if !profile.get("rules").map(|v| v.is_array()).unwrap_or(false) {
         profile["rules"] = Value::Array(Vec::new());
     }
-    let mut rules: Vec<String> = profile
+    // 浅拷贝，保留原始规则元素类型（字符串/数组/其它），对照 TS `[...profile.rules]`。
+    let mut rules: Vec<Value> = profile
         .get("rules")
         .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .map(|r| match r {
-                    Value::String(s) => s.clone(),
-                    Value::Array(a) => a
-                        .iter()
-                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
-                        .collect::<Vec<_>>()
-                        .join(","),
-                    _ => String::new(),
-                })
-                .collect()
-        })
+        .cloned()
         .unwrap_or_default();
 
     if let Some(prepend) = rule_obj.get("prepend").and_then(|v| v.as_array())
@@ -518,10 +611,22 @@ async fn apply_rule_override(data_dir: &Path, current: Option<&str>, mut profile
             .iter()
             .filter_map(|v| v.as_str().map(|s| s.to_string()))
             .collect();
-        rules.retain(|r| !delete_set.contains(r));
+        // 对照 TS：数组规则 join(',') 后再比较，其余类型不匹配字符串 delete 条目。
+        rules.retain(|r| {
+            let key = match r {
+                Value::Array(a) => a
+                    .iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                Value::String(s) => s.clone(),
+                _ => return true,
+            };
+            !delete_set.contains(&key)
+        });
     }
 
-    profile["rules"] = Value::Array(rules.into_iter().map(Value::String).collect());
+    profile["rules"] = Value::Array(rules);
     profile
 }
 
@@ -564,10 +669,35 @@ fn is_source_newer(source: &Path, target: &Path) -> bool {
 }
 
 /// `getProfile` + `parseProfileContent`：读 profile 文件、age 解密、HTML 检测、解析。
+/// 文件不存在时返回默认空 profile（对照 TS `getProfileStr` 的 defaultProfile 回退）。
 fn read_profile(filename: &Path, age_secret_key: &str, label: &str) -> Result<Value, String> {
+    if !filename.exists() {
+        return Ok(empty_profile());
+    }
     let content =
         std::fs::read_to_string(filename).map_err(|e| format!("{}: {e}", filename.display()))?;
     parse_profile_content(&content, age_secret_key, label)
+}
+
+/// 默认空 profile（对照 `src/main/utils/template.ts` 的 `defaultProfile`）。
+fn empty_profile() -> Value {
+    serde_json::json!({
+        "proxies": [],
+        "proxy-groups": [],
+        "rules": []
+    })
+}
+
+/// 对照 JS 的 truthiness：null/undefined/false/0/"" 为假，其余为真（含任意非零数字与字符串）。
+fn json_truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().map(|x| x != 0.0).unwrap_or(true),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
 }
 
 pub(crate) fn parse_profile_content(
@@ -586,7 +716,11 @@ pub(crate) fn parse_profile_content(
             "Profile \"{label}\" contains HTML instead of YAML. The subscription may have returned an error page. Please re-import or update the subscription."
         ));
     }
-    let result = yaml::parse(&profile);
+    // 对照 TS `parseProfileContent`：解析失败抛出 `Failed to parse profile "...": ...`。
+    let result = match yaml::parse_raw_result(&profile) {
+        Ok(v) => v,
+        Err(e) => return Err(format!("Failed to parse profile \"{label}\": {e}")),
+    };
     if !result.is_object() {
         Ok(Value::Object(Default::default()))
     } else {
@@ -623,7 +757,8 @@ pub async fn generate_profile_impl<R: Runtime>(
     let current_profile_item =
         crate::config::profile::get_profile_item_impl(app, profile_id.clone()).await?;
     // baseProfile：options.baseProfile ?? getProfile(profileId)
-    let base_profile = match options.base_profile.clone() {
+    // `null` 是 nullish，TS 会回退到 getProfile（对照 `options.baseProfile ?? getProfile(...)`）。
+    let base_profile = match options.base_profile.clone().filter(|b| !b.is_null()) {
         Some(b) => b,
         None => {
             let id = profile_id.clone().unwrap_or_else(|| "default".to_string());
@@ -701,33 +836,13 @@ pub async fn generate_profile_impl<R: Runtime>(
     let mut profile = current_profile;
     merge::deep_merge(&mut profile, &controled, false);
 
-    if !control_dns
-        && profile.get("tun").is_some()
-        && !profile
-            .get("dns")
-            .and_then(|d| d.get("enable"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    {
-        // 关闭 DNS 覆写时清空 dns-hijack
-        if let Some(tun) = profile.get_mut("tun").and_then(|t| t.as_object_mut()) {
-            tun.insert("dns-hijack".to_string(), Value::Array(Vec::new()));
-        }
-    }
+    // 关闭 DNS 覆写时若最终无启用的 DNS 且 tun 开启，清空 dns-hijack；
+    // 并删除空的 lan-allowed-ips（对照 TS 的 truthiness / `?.length` 语义）。
+    clean_dns_hijack_and_lan_allowed_ips(&mut profile, control_dns);
 
     let added = ensure_smart_proxy_server_tun_exclude(&mut profile, !smart_ids.is_empty());
     if !added.is_empty() {
         log::info!("Added Smart Override proxy server TUN route excludes {added:?}");
-    }
-
-    if profile
-        .get("lan-allowed-ips")
-        .and_then(|v| v.as_array())
-        .map(|a| a.is_empty())
-        .unwrap_or(false)
-        && let Some(o) = profile.as_object_mut()
-    {
-        o.remove("lan-allowed-ips");
     }
 
     if profile.get("external-controller").and_then(|v| v.as_str()) == Some("") {
@@ -844,7 +959,8 @@ pub fn parse_options(value: Value) -> GenerateProfileOptions {
     let get = |k: &str| obj.and_then(|o| o.get(k)).cloned();
     GenerateProfileOptions {
         profile_id: get("profileId").and_then(|v| v.as_str().map(|s| s.to_string())),
-        base_profile: get("baseProfile"),
+        // 对照 TS `options.baseProfile ?? getProfile(...)`：null 是 nullish，视为缺失。
+        base_profile: get("baseProfile").filter(|v| !v.is_null()),
         age_secret_key: get("ageSecretKey").and_then(|v| v.as_str().map(|s| s.to_string())),
         profile_override_ids: get("profileOverrideIds").and_then(|v| {
             v.as_array().map(|arr| {
@@ -903,13 +1019,18 @@ mod tests {
         // 前置：2,DOMAIN-SUFFIX,example.com 插入到索引 2（min(2, len)）
         let (normal, inserted) = process_rules_with_offset(
             &["2,DOMAIN-SUFFIX,example.com".to_string()],
-            &["R1".to_string(), "R2".to_string(), "R3".to_string()],
+            &[json!("R1"), json!("R2"), json!("R3")],
             false,
         );
         assert!(normal.is_empty());
         assert_eq!(
             inserted,
-            vec!["R1", "R2", "DOMAIN-SUFFIX,example.com", "R3"]
+            vec![
+                json!("R1"),
+                json!("R2"),
+                json!("DOMAIN-SUFFIX,example.com"),
+                json!("R3")
+            ]
         );
     }
 
@@ -918,13 +1039,18 @@ mod tests {
         // 后置：1,DOMAIN-SUFFIX,example.com 插入到 len - min(1, len) = 2
         let (normal, inserted) = process_rules_with_offset(
             &["1,DOMAIN-SUFFIX,example.com".to_string()],
-            &["R1".to_string(), "R2".to_string(), "R3".to_string()],
+            &[json!("R1"), json!("R2"), json!("R3")],
             true,
         );
         assert!(normal.is_empty());
         assert_eq!(
             inserted,
-            vec!["R1", "R2", "DOMAIN-SUFFIX,example.com", "R3"]
+            vec![
+                json!("R1"),
+                json!("R2"),
+                json!("DOMAIN-SUFFIX,example.com"),
+                json!("R3")
+            ]
         );
     }
 
@@ -932,11 +1058,52 @@ mod tests {
     fn offset_rules_mix_normal_and_offset() {
         let (normal, inserted) = process_rules_with_offset(
             &["0,DOMAIN-SUFFIX,a.com".to_string(), "PLAIN".to_string()],
-            &["R1".to_string()],
+            &[json!("R1")],
             false,
         );
-        assert_eq!(normal, vec!["PLAIN".to_string()]);
-        assert_eq!(inserted, vec!["DOMAIN-SUFFIX,a.com", "R1"]);
+        assert_eq!(normal, vec![json!("PLAIN")]);
+        assert_eq!(inserted, vec![json!("DOMAIN-SUFFIX,a.com"), json!("R1")]);
+    }
+
+    #[test]
+    fn offset_rules_uses_parse_int_semantics() {
+        // 对照 TS：`1.5` 被判为数字，偏移取 parseInt("1.5") = 1；`0x10` -> 0。
+        let (normal, inserted) = process_rules_with_offset(
+            &["1.5,DOMAIN-SUFFIX,a.com".to_string()],
+            &[json!("R1"), json!("R2")],
+            false,
+        );
+        assert!(normal.is_empty());
+        assert_eq!(
+            inserted,
+            vec![json!("R1"), json!("DOMAIN-SUFFIX,a.com"), json!("R2")]
+        );
+
+        let (normal, inserted) = process_rules_with_offset(
+            &["0x10,MATCH,DIRECT".to_string()],
+            &[json!("R1"), json!("R2")],
+            false,
+        );
+        assert!(normal.is_empty());
+        assert_eq!(
+            inserted,
+            vec![json!("MATCH,DIRECT"), json!("R1"), json!("R2")]
+        );
+    }
+
+    #[test]
+    fn offset_rules_negative_index_splice() {
+        // 对照 TS `splice(-1, 0, rule)`：负数从尾部倒数，-1 插入到最后元素之前。
+        let (normal, inserted) = process_rules_with_offset(
+            &["-1,DOMAIN-SUFFIX,x".to_string()],
+            &[json!("R1"), json!("R2")],
+            false,
+        );
+        assert!(normal.is_empty());
+        assert_eq!(
+            inserted,
+            vec![json!("R1"), json!("DOMAIN-SUFFIX,x"), json!("R2")]
+        );
     }
 
     #[test]
@@ -1021,6 +1188,40 @@ mod tests {
     }
 
     #[test]
+    fn parse_profile_rejects_malformed_yaml() {
+        // 对照 TS parseProfileContent：语法错误抛出 `Failed to parse profile ...`。
+        let err = parse_profile_content("proxies: [unclosed\n", "", "x").unwrap_err();
+        assert!(err.contains("Failed to parse profile"), "{err}");
+    }
+
+    #[test]
+    fn parse_profile_accepts_scalar_and_empty_yaml() {
+        // 空的/标量 YAML 解析成功（转为 {}），与 TS `yaml.parse(...) || {}` 一致。
+        assert_eq!(parse_profile_content("", "", "x").unwrap(), json!({}));
+        assert_eq!(parse_profile_content("123", "", "x").unwrap(), json!({}));
+        assert_eq!(
+            parse_profile_content("just a string", "", "x").unwrap(),
+            json!({})
+        );
+    }
+
+    #[test]
+    fn read_profile_missing_file_returns_empty_profile() {
+        // 对照 TS getProfileStr：文件不存在时回退 defaultProfile（空 profile），不报错。
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("profiles").join("x.yaml");
+        let v = read_profile(&missing, "", "x").unwrap();
+        assert_eq!(v, json!({"proxies": [], "proxy-groups": [], "rules": []}));
+    }
+
+    #[test]
+    fn parse_options_base_profile_null_falls_back() {
+        // 对照 TS `options.baseProfile ?? getProfile(...)`：null 是 nullish，应视为缺失。
+        let opts = parse_options(json!({"baseProfile": null}));
+        assert!(opts.base_profile.is_none(), "{:?}", opts.base_profile);
+    }
+
+    #[test]
     fn rule_override_file_roundtrip() {
         // apply_rule_override 是 async，这里用 tokio 运行时跑一个简单场景。
         let dir = tempfile::tempdir().unwrap();
@@ -1041,5 +1242,109 @@ mod tests {
             out["rules"],
             json!(["MATCH,DIRECT", "RULE,KEEP", "RULE,EXTRA"])
         );
+    }
+
+    #[test]
+    fn rule_override_preserves_non_string_rule_elements() {
+        // 对照 TS：非字符串规则元素（数字）保留原样，不被强转成空串。
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let rules_dir = data_dir.join("rules");
+        std::fs::create_dir_all(&rules_dir).unwrap();
+        std::fs::write(rules_dir.join("abc.yaml"), "prepend:\n  - 0,MATCH,DIRECT\n").unwrap();
+
+        let profile = json!({"rules": ["MATCH,DIRECT", 123]});
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let out = rt.block_on(apply_rule_override(&data_dir, Some("abc"), profile));
+        assert_eq!(out["rules"], json!(["MATCH,DIRECT", "MATCH,DIRECT", 123]));
+    }
+
+    #[test]
+    fn rule_override_empty_current_id_falls_back_to_default() {
+        // 对照 TS `rulePath(current || 'default')`：空串回退 "default"。
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let rules_dir = data_dir.join("rules");
+        std::fs::create_dir_all(&rules_dir).unwrap();
+        std::fs::write(rules_dir.join("default.yaml"), "append:\n  - RULE,EXTRA\n").unwrap();
+
+        let profile = json!({"rules": ["RULE,KEEP"]});
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let out = rt.block_on(apply_rule_override(&data_dir, Some(""), profile));
+        assert_eq!(out["rules"], json!(["RULE,KEEP", "RULE,EXTRA"]));
+    }
+
+    #[test]
+    fn global_override_detects_truthy_global() {
+        // 对照 TS `item.global`：`global: 1` 也算 global（truthy），不限于 true 布尔。
+        let items = json!([
+            { "id": "a", "global": true },
+            { "id": "b", "global": 1 },
+            { "id": "c", "global": false },
+            { "id": "d" }
+        ]);
+        let ids = global_override_ids(items.as_array().unwrap());
+        assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[test]
+    fn profile_override_coerces_string_to_single_id() {
+        // 对照 TS `?.override ?? []`：字符串 override 被当作单个元素。
+        assert_eq!(
+            coerce_profile_override_ids(Some(&json!(["a", "b"]))),
+            vec!["a".to_string(), "b".to_string()]
+        );
+        assert_eq!(
+            coerce_profile_override_ids(Some(&json!("x"))),
+            vec!["x".to_string()]
+        );
+        assert_eq!(
+            coerce_profile_override_ids(Some(&Value::Null)),
+            Vec::<String>::new()
+        );
+        assert_eq!(coerce_profile_override_ids(None), Vec::<String>::new());
+    }
+
+    #[test]
+    fn clean_dns_hijack_respects_tun_truthiness() {
+        // 对照 TS：tun 为 null/false 时不清 dns-hijack。
+        let mut p1 = json!({"tun": {"enable": true, "dns-hijack": ["any:53"]}});
+        clean_dns_hijack_and_lan_allowed_ips(&mut p1, false);
+        assert_eq!(p1["tun"]["dns-hijack"], json!([]));
+
+        let mut p2 = json!({"tun": null, "dns-hijack": ["any:53"]});
+        clean_dns_hijack_and_lan_allowed_ips(&mut p2, false);
+        assert!(p2.get("tun").unwrap().is_null());
+    }
+
+    #[test]
+    fn clean_lan_allowed_ips_deletes_falsy_or_empty() {
+        // 对照 TS `!profile['lan-allowed-ips']?.length`：null / 空数组删除。
+        let mut p1 = json!({"lan-allowed-ips": null});
+        clean_dns_hijack_and_lan_allowed_ips(&mut p1, true);
+        assert!(!p1.as_object().unwrap().contains_key("lan-allowed-ips"));
+
+        let mut p2 = json!({"lan-allowed-ips": []});
+        clean_dns_hijack_and_lan_allowed_ips(&mut p2, true);
+        assert!(!p2.as_object().unwrap().contains_key("lan-allowed-ips"));
+
+        let mut p3 = json!({"lan-allowed-ips": ["192.168.1.0/24"]});
+        clean_dns_hijack_and_lan_allowed_ips(&mut p3, true);
+        assert_eq!(p3["lan-allowed-ips"], json!(["192.168.1.0/24"]));
+    }
+
+    #[test]
+    fn json_truthy_matches_js() {
+        assert!(!json_truthy(&Value::Null));
+        assert!(!json_truthy(&json!(false)));
+        assert!(json_truthy(&json!(true)));
+        assert!(!json_truthy(&json!(0)));
+        assert!(json_truthy(&json!(1)));
+        assert!(!json_truthy(&json!("")));
+        assert!(json_truthy(&json!("yes")));
+        assert!(!json_truthy(&json!([])));
+        assert!(json_truthy(&json!([1])));
+        assert!(!json_truthy(&json!({})));
+        assert!(json_truthy(&json!({ "a": 1 })));
     }
 }

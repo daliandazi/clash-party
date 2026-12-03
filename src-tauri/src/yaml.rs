@@ -116,13 +116,17 @@ fn is_word_char_after(content: &str, pos: usize) -> bool {
 /// TS 用 `yaml.parse(content, { merge: true })` 开启 `<<` 合并键语义，这里先解析成
 /// `serde_yaml_ng::Value` 并 `apply_merge` 再转回 JSON，保持一致。
 pub fn parse_raw(content: &str) -> Value {
+    parse_raw_result(content).unwrap_or_else(|_| Value::Object(Default::default()))
+}
+
+/// 解析 YAML，解析失败（语法错误）时返回 `Err`，供需要区分「空/非法 YAML」的调用方使用。
+/// 空内容或 `null`/标量解析成功（返回非 object 值），与 TS `yaml.parse` 一致。
+pub fn parse_raw_result(content: &str) -> Result<Value, String> {
     let processed = preprocess_short_id(content);
-    let mut yaml: serde_yaml_ng::Value = match serde_yaml_ng::from_str(&processed) {
-        Ok(v) => v,
-        Err(_) => return Value::Object(Default::default()),
-    };
+    let mut yaml: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(&processed).map_err(|e| format!("YAML parse error: {e}"))?;
     let _ = yaml.apply_merge();
-    serde_json::to_value(yaml).unwrap_or_else(|_| Value::Object(Default::default()))
+    serde_json::to_value(yaml).map_err(|e| e.to_string())
 }
 
 /// 解析 YAML 为 `serde_json::Value`。解析失败或空内容返回 `{}`。
