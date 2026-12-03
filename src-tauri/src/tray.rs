@@ -937,9 +937,7 @@ pub fn set_traffic_tooltip<R: Runtime>(app: &AppHandle<R>, up: f64, down: f64) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let up_s = crate::mihomo_api::calc_traffic(up);
-    let down_s = crate::mihomo_api::calc_traffic(down);
-    let tooltip = format!("↑{up_s:>9}/s\n↓{down_s:>9}/s");
+    let tooltip = crate::mihomo_api::format_traffic_tooltip(up, down);
     let _ = tray.set_tooltip(Some(tooltip));
 }
 

@@ -4,10 +4,10 @@
 //! Windows 命名管道）发 HTTP，用 `tokio-tungstenite` 走自定义流订阅 traffic/memory/
 //! logs/connections 事件流，再用 Tauri `emit` 推给前端（事件名与 Node 一致）。
 //!
-//! 内核仍在 L2 迁，进程由 node 的 manager 管理，因此 IPC 路径里的 pid 必须用 node
-//! 子进程的 pid（见 `get_mihomo_ipc_path`）；内核启停/存在性判断（hasCoreProcess、
-//! restartCore 等均已迁到 Rust；profile 生成（generateProfile / getRuntimeConfig）
-//! 已迁到 Rust 的 factory。
+//! 内核已由 Rust 自身管理（见 `core_manager.rs`），IPC 路径里的 pid 用 Rust 进程 pid
+//! （见 `get_mihomo_ipc_path`，与 `core_process::get_mihomo_ipc_path` 一致）；内核启停/
+//! 存在性判断（hasCoreProcess、restartCore 等）与 profile 生成（generateProfile /
+//! getRuntimeConfig）也都已迁到 Rust。
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -29,6 +29,10 @@ const MAX_RETRY: u32 = 10;
 const RECONNECT_INTERVAL_MS: u64 = 1000;
 const RECONNECT_MAX_INTERVAL_MS: u64 = 30000;
 const PROVIDER_DETAIL_FETCH_THRESHOLD: usize = 8;
+
+/// 测试专用：覆盖内核 IPC 路径（真实内核集成测试指向临时 socket）。
+#[cfg(test)]
+static TEST_IPC_PATH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 // ---------------------------------------------------------------------------
 // 纯函数
@@ -107,6 +111,12 @@ pub fn calculate_tray_icon_status(sys_proxy_enabled: bool, tun_enabled: bool) ->
 ///
 /// 内核由 Rust 进程管理，用 Rust 进程 pid（与 `core_process::get_mihomo_ipc_path` 一致）。
 pub fn get_mihomo_ipc_path() -> String {
+    #[cfg(test)]
+    if let Ok(guard) = TEST_IPC_PATH.lock()
+        && let Some(path) = guard.as_ref()
+    {
+        return path.clone();
+    }
     let pid = std::process::id();
     if cfg!(target_os = "windows") {
         // best-effort：未实现 Windows 的管理员检测（L2 权限层），默认 user 管道。
@@ -441,14 +451,9 @@ fn delay_sem() -> &'static tokio::sync::Semaphore {
     DELAY_SEM.get_or_init(|| tokio::sync::Semaphore::new(DELAY_CONCURRENCY))
 }
 
-async fn get_delay_config<R: Runtime>(app: &AppHandle<R>) -> Result<(String, u64), String> {
-    let now = Instant::now();
-    if let Some((url, timeout, ts)) = DELAY_CACHE.lock().ok().and_then(|g| g.clone())
-        && now.duration_since(ts) < Duration::from_millis(DELAY_CONFIG_CACHE_MS)
-    {
-        return Ok((url, timeout));
-    }
-    let cfg = crate::config::app::get_app_config_impl(app, false).await?;
+/// 从 app config 解析测速参数。与 TS `getDelayConfig` 一致：
+/// `delayTestUrl` 空字符串当作未传，`delayTestTimeout` 为 0 / 缺失时回退默认值。
+fn resolve_delay_config(cfg: &Value) -> (String, u64) {
     let url = cfg
         .get("delayTestUrl")
         .and_then(|v| v.as_str())
@@ -458,7 +463,20 @@ async fn get_delay_config<R: Runtime>(app: &AppHandle<R>) -> Result<(String, u64
     let timeout = cfg
         .get("delayTestTimeout")
         .and_then(|v| v.as_u64())
+        .filter(|t| *t != 0)
         .unwrap_or(DELAY_DEFAULT_TIMEOUT);
+    (url, timeout)
+}
+
+async fn get_delay_config<R: Runtime>(app: &AppHandle<R>) -> Result<(String, u64), String> {
+    let now = Instant::now();
+    if let Some((url, timeout, ts)) = DELAY_CACHE.lock().ok().and_then(|g| g.clone())
+        && now.duration_since(ts) < Duration::from_millis(DELAY_CONFIG_CACHE_MS)
+    {
+        return Ok((url, timeout));
+    }
+    let cfg = crate::config::app::get_app_config_impl(app, false).await?;
+    let (url, timeout) = resolve_delay_config(&cfg);
     if let Ok(mut g) = DELAY_CACHE.lock() {
         *g = Some((url.clone(), timeout, now));
     }
@@ -775,18 +793,16 @@ fn non_empty(s: Option<String>) -> Option<String> {
     s.filter(|v| !v.is_empty())
 }
 
-pub async fn mihomo_proxy_delay<R: Runtime>(
-    app: &AppHandle<R>,
+/// 发起单次节点测速请求（provider 为空字符串等同未传，走普通节点测速路径）。
+async fn proxy_delay_request(
     proxy: &str,
-    url: Option<String>,
+    url: String,
+    timeout: u64,
     provider: Option<String>,
 ) -> Result<Value, String> {
-    let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
-    let (test_url, timeout) = get_delay_config(app).await?;
-    // 与 TS 的 `provider ? ... : ...`、`url || testUrl` 一致：空字符串当作未传。
+    // 与 TS 的 `provider ? ... : ...` 一致：空字符串当作未传。
     // 内核给非 provider 节点的 provider-name 就是 ""，当成 provider 会请求到 404。
     let provider = non_empty(provider);
-    let url = non_empty(url);
     let path = match &provider {
         Some(p) => format!(
             "/providers/proxies/{}/{}/healthcheck",
@@ -795,11 +811,31 @@ pub async fn mihomo_proxy_delay<R: Runtime>(
         ),
         None => format!("/proxies/{}/delay", encode_uri_component(proxy)),
     };
-    let query = encode_query(&[
-        ("url", url.unwrap_or(test_url)),
-        ("timeout", timeout.to_string()),
-    ]);
+    let query = encode_query(&[("url", url), ("timeout", timeout.to_string())]);
     http("GET", &format!("{path}?{query}"), None).await
+}
+
+pub async fn mihomo_proxy_delay<R: Runtime>(
+    app: &AppHandle<R>,
+    proxy: &str,
+    url: Option<String>,
+    provider: Option<String>,
+) -> Result<Value, String> {
+    let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
+    let (test_url, timeout) = get_delay_config(app).await?;
+    let url = non_empty(url).unwrap_or(test_url);
+    proxy_delay_request(proxy, url, timeout, provider).await
+}
+
+/// 发起单次组测速请求。
+async fn group_delay_request(group: &str, url: String, timeout: u64) -> Result<Value, String> {
+    let query = encode_query(&[("url", url), ("timeout", timeout.to_string())]);
+    http(
+        "GET",
+        &format!("/group/{}/delay?{query}", encode_uri_component(group)),
+        None,
+    )
+    .await
 }
 
 pub async fn mihomo_group_delay<R: Runtime>(
@@ -809,16 +845,8 @@ pub async fn mihomo_group_delay<R: Runtime>(
 ) -> Result<Value, String> {
     let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
     let (test_url, timeout) = get_delay_config(app).await?;
-    let query = encode_query(&[
-        ("url", non_empty(url).unwrap_or(test_url)),
-        ("timeout", timeout.to_string()),
-    ]);
-    http(
-        "GET",
-        &format!("/group/{}/delay?{query}", encode_uri_component(group)),
-        None,
-    )
-    .await
+    let url = non_empty(url).unwrap_or(test_url);
+    group_delay_request(group, url, timeout).await
 }
 
 pub async fn mihomo_upgrade() -> Result<Value, String> {
@@ -885,7 +913,8 @@ pub async fn mihomo_smart_group_weights(group_name: &str) -> Result<Value, Strin
 }
 
 pub async fn mihomo_smart_flush_cache(config_name: Option<String>) -> Result<Value, String> {
-    match config_name {
+    // 与 TS 的 `if (configName)` 一致：空字符串当作未传，走 flush-all 端点。
+    match non_empty(config_name) {
         Some(c) => {
             http(
                 "POST",
@@ -1226,6 +1255,14 @@ fn emit_traffic_tooltip(text: &str) {
     }
 }
 
+/// 生成流量 tooltip 文本，与 TS `mihomoTraffic` 的 `tray.setToolTip` 一致：
+/// ↑/↓ 后紧跟 `"{calcTraffic}/s"` 整体左补空格到宽度 9（不是只给数值补）。
+pub fn format_traffic_tooltip(up: f64, down: f64) -> String {
+    let up_s = format!("{}/s", calc_traffic(up));
+    let down_s = format!("{}/s", calc_traffic(down));
+    format!("↑{up_s:>9}\n↓{down_s:>9}")
+}
+
 // ---------------------------------------------------------------------------
 // Tauri 命令（前端 channel 映射）
 // ---------------------------------------------------------------------------
@@ -1452,5 +1489,265 @@ mod tests {
         let head_end = find_header_end(body).unwrap();
         let decoded = decode_body(head_end, Some(5), false, body).unwrap();
         assert_eq!(String::from_utf8(decoded).unwrap(), "hello");
+    }
+
+    #[test]
+    fn traffic_tooltip_pads_the_full_value_per_second_string() {
+        // 对照 TS：`(`${calcTraffic(up)}/s`).padStart(9)`，是给 "<值>/s" 整体补空格。
+        // 1_234_567 B => "1.18 MB"，"1.18 MB/s" 恰好 9 字符，不加空格。
+        assert_eq!(
+            format_traffic_tooltip(1_234_567.0, 0.0),
+            "↑1.18 MB/s\n↓    0 B/s"
+        );
+    }
+
+    #[test]
+    fn delay_timeout_zero_falls_back_to_default() {
+        // 对照 TS `delayTestTimeout || 5000`：0 视为未设置。
+        let (_, timeout) = resolve_delay_config(&json!({ "delayTestTimeout": 0 }));
+        assert_eq!(timeout, DELAY_DEFAULT_TIMEOUT);
+
+        let (_, timeout) = resolve_delay_config(&json!({ "delayTestTimeout": 3000 }));
+        assert_eq!(timeout, 3000);
+
+        // 空字符串 url 回退默认 url
+        let (url, _) = resolve_delay_config(&json!({ "delayTestUrl": "" }));
+        assert_eq!(url, DELAY_DEFAULT_URL);
+    }
+
+    #[test]
+    fn smart_flush_empty_name_uses_flush_all() {
+        // mihomo_smart_flush_cache 的空字符串走 non_empty，等同 None（flush-all）。
+        assert_eq!(non_empty(Some(String::new())), None);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 真实内核集成测试（headless mihomo + 临时 unix socket）
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod real_core_tests {
+    use super::*;
+    use std::process::{Child, Command};
+    use std::time::Duration;
+
+    /// 指向项目根 `extra/sidecar/mihomo` 的内核二进制（不依赖 core_path，后者在 test 二进制
+    /// 的 `deps/` 目录下会解析错路径）。
+    fn sidecar_mihomo() -> std::path::PathBuf {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        manifest
+            .parent()
+            .expect("src-tauri 的父目录即项目根")
+            .join("extra")
+            .join("sidecar")
+            .join("mihomo")
+    }
+
+    /// 持有一个内核子进程；Drop 时先 SIGINT 再 SIGKILL，保证测试失败也不残留进程。
+    struct CoreGuard(Option<Child>);
+
+    impl Drop for CoreGuard {
+        fn drop(&mut self) {
+            if let Some(child) = self.0.as_mut() {
+                #[cfg(unix)]
+                {
+                    unsafe {
+                        libc::kill(child.id() as libc::pid_t, libc::SIGINT);
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                    unsafe {
+                        libc::kill(child.id() as libc::pid_t, libc::SIGKILL);
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    let _ = child.kill();
+                }
+                let _ = child.wait();
+            }
+        }
+    }
+
+    /// 等内核 API 就绪（socket 文件出现即可），最多 10s。
+    async fn wait_for_socket(sock: &std::path::Path) -> bool {
+        for _ in 0..200 {
+            if sock.exists() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    /// 在 127.0.0.1 上起一个返回 204 的本地 HTTP 服务，返回其端口。
+    async fn spawn_204_server() -> u16 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind local delay server");
+        let port = listener.local_addr().expect("local addr").port();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    continue;
+                };
+                let mut buf = [0u8; 4096];
+                let _ = tokio::time::timeout(Duration::from_secs(5), sock.read(&mut buf)).await;
+                let resp = b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n";
+                let _ = sock.write_all(resp).await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        port
+    }
+
+    /// 通过 WebSocket 连到内核读第一帧文本，返回解析后的 JSON。
+    async fn read_first_ws_frame(sock: &str, endpoint: &str) -> Value {
+        let url = format!("ws://localhost{endpoint}");
+        let request = build_ws_request(&url);
+        let stream = tokio::net::UnixStream::connect(sock)
+            .await
+            .expect("connect unix socket");
+        let (ws, _) = tokio_tungstenite::client_async(request, stream)
+            .await
+            .expect("ws handshake");
+        let (mut write, mut read) = ws.split();
+        let mut frames = tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(msg) = read.next().await {
+                if let Ok(Message::Text(t)) = msg {
+                    return Some(t.to_string());
+                }
+            }
+            None
+        })
+        .await
+        .ok()
+        .flatten();
+        let _ = write.close().await;
+        frames
+            .take()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .expect("stream 里没有 text 帧")
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn real_mihomo_core_end_to_end() {
+        let mihomo = sidecar_mihomo();
+        if !mihomo.exists() {
+            eprintln!(
+                "[integ] 跳过真实内核集成测试：找不到 {}，请先运行 scripts/prepare.mjs 生成 sidecar",
+                mihomo.display()
+            );
+            return;
+        }
+
+        let dir = tempfile::tempdir().expect("create tempdir");
+        let sock_path = dir.path().join("api.sock");
+        let http_port = spawn_204_server().await;
+
+        let config = format!(
+            "mixed-port: 0\nexternal-controller-unix: {sock}\nlog-level: info\nproxies:\n  - name: direct-a\n    type: direct\n  - name: direct-b\n    type: direct\nproxy-groups:\n  - name: select-group\n    type: select\n    proxies: [direct-a, direct-b]\nrules:\n  - MATCH,direct-a\n",
+            sock = sock_path.display()
+        );
+        let config_path = dir.path().join("config.yaml");
+        tokio::fs::write(&config_path, config)
+            .await
+            .expect("write config");
+
+        let child = Command::new(&mihomo)
+            .arg("-d")
+            .arg(dir.path())
+            .arg("-f")
+            .arg(&config_path)
+            .arg("-ext-ctl-unix")
+            .arg(&sock_path)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("spawn mihomo");
+        let mut _guard = CoreGuard(Some(child));
+
+        if !wait_for_socket(&sock_path).await {
+            panic!("内核未在超时内就绪");
+        }
+
+        // 指向临时 socket（测试专用覆盖，只影响 mihomo_api 内部）。
+        let sock = sock_path.to_string_lossy().to_string();
+        *TEST_IPC_PATH.lock().expect("lock ipc override") = Some(sock.clone());
+
+        // 1) version
+        let version = mihomo_version().await.expect("version");
+        assert_eq!(
+            version.get("version").and_then(|v| v.as_str()),
+            Some("v1.19.33")
+        );
+
+        // 2) proxies 形状：含 GLOBAL 与普通节点 / 组
+        let proxies = mihomo_proxies().await.expect("proxies");
+        let map = proxies.get("proxies").expect("proxies field");
+        assert!(map.get("GLOBAL").is_some(), "GLOBAL 必须存在");
+        assert!(map.get("direct-a").is_some(), "普通节点 direct-a 必须存在");
+        let group = map.get("select-group").expect("group");
+        assert!(group.get("all").is_some(), "组必须有 all 字段");
+        assert_eq!(group.get("type").and_then(|t| t.as_str()), Some("Selector"));
+
+        // 3) 普通节点测速（provider 为空字符串当作未传）
+        let local_url = format!("http://127.0.0.1:{http_port}/");
+        let delay = proxy_delay_request("direct-a", local_url.clone(), 3000, Some(String::new()))
+            .await
+            .expect("proxy delay");
+        assert!(
+            delay.get("delay").and_then(|d| d.as_u64()).is_some(),
+            "delay 必须有数字字段"
+        );
+
+        // 4) 组测速
+        let gdelay = group_delay_request("select-group", local_url, 3000)
+            .await
+            .expect("group delay");
+        assert!(gdelay.get("direct-a").is_some(), "组 delay 应包含 direct-a");
+        assert!(gdelay.get("direct-b").is_some(), "组 delay 应包含 direct-b");
+
+        // 5) 切换节点
+        mihomo_change_proxy("select-group", "direct-b")
+            .await
+            .expect("change proxy");
+        let proxies2 = mihomo_proxies().await.expect("proxies after change");
+        let now = proxies2["proxies"]["select-group"]["now"]
+            .as_str()
+            .expect("now field");
+        assert_eq!(now, "direct-b", "切换后组 now 应为 direct-b");
+
+        // 6) 流量 / 内存流 payload 字段
+        let traffic = read_first_ws_frame(&sock, "/traffic").await;
+        for key in ["up", "down", "upTotal", "downTotal"] {
+            assert!(traffic.get(key).is_some(), "traffic 应含 {key}");
+        }
+        let memory = read_first_ws_frame(&sock, "/memory").await;
+        for key in ["inuse", "oslimit"] {
+            assert!(memory.get(key).is_some(), "memory 应含 {key}");
+        }
+
+        // 清理：显式杀掉内核（失败路径由 Drop guard 兜底）。
+        if let Some(mut child) = _guard.0.take() {
+            #[cfg(unix)]
+            {
+                unsafe {
+                    libc::kill(child.id() as libc::pid_t, libc::SIGINT);
+                }
+                std::thread::sleep(Duration::from_millis(200));
+                unsafe {
+                    libc::kill(child.id() as libc::pid_t, libc::SIGKILL);
+                }
+            }
+            #[cfg(windows)]
+            {
+                let _ = child.kill();
+            }
+            let _ = child.wait();
+        }
+        if let Ok(mut guard) = TEST_IPC_PATH.lock() {
+            *guard = None;
+        }
     }
 }
