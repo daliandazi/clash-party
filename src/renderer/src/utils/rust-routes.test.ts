@@ -426,7 +426,7 @@ describe('resolveRustRoute', () => {
   it('maps L1 part D profile channels', () => {
     expect(resolveRustRoute('setProfileStr', ['abc', 'proxies: []'])).toEqual({
       command: 'set_profile_str',
-      args: { id: 'abc', str: 'proxies: []' }
+      args: { id: 'abc', content: 'proxies: []' }
     })
     expect(resolveRustRoute('addProfileItem', [{ type: 'remote', url: 'http://x' }])).toEqual({
       command: 'add_profile_item',

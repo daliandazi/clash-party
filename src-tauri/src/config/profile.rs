@@ -33,6 +33,11 @@ fn empty_profile_name(lang: &str) -> Value {
     Value::String(i18n_t(lang, "profiles.emptyProfile"))
 }
 
+/// `id` 为空串或 `"default"` 时视为未选（对 TS 的 `!id || id === 'default'`）。
+fn should_use_default_profile_id(id: &str) -> bool {
+    id.is_empty() || id == "default"
+}
+
 /// `getProfileConfig` 核心逻辑。
 pub async fn get_profile_config_impl<R: Runtime>(
     app: &AppHandle<R>,
@@ -78,12 +83,12 @@ fn ensure_items(config: Value) -> Value {
     c
 }
 
-/// `getProfileItem` 核心逻辑。`id` 缺失或 `"default"` 返回默认本地配置项。
+/// `getProfileItem` 核心逻辑。`id` 缺失、空串或 `"default"` 均返回默认本地配置项（对 TS 的 `!id || id === 'default'`）。
 pub async fn get_profile_item_impl<R: Runtime>(
     app: &AppHandle<R>,
     id: Option<String>,
 ) -> Result<Value, String> {
-    let Some(id) = id.filter(|i| i != "default") else {
+    let Some(id) = id.filter(|i| !should_use_default_profile_id(i)) else {
         let lang = super::app::get_app_config_value(app, false)
             .await
             .map(|c| super::language(&c).to_string())
@@ -1192,5 +1197,12 @@ mod tests {
         assert!(is_absolute_path("C:\\a\\b"));
         assert!(!is_absolute_path("a/b"));
         assert!(!is_absolute_path("C:/a"));
+    }
+
+    #[test]
+    fn empty_or_default_id_maps_to_default_profile() {
+        assert!(should_use_default_profile_id(""));
+        assert!(should_use_default_profile_id("default"));
+        assert!(!should_use_default_profile_id("abc"));
     }
 }

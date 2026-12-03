@@ -108,8 +108,10 @@ class TauriBridge {
       return
     }
     // 其余事件型/刷新型通道（updateAppConfig、appConfigUpdated 等）统一广播。
+    // updateAppConfig 按 Electron 语义等价于广播 appConfigUpdated；其余通道原样转发。
     if (SEND_EVENT_CHANNELS.has(channel) || channel === 'updateAppConfig') {
-      invoke('emit_config_event', { channel: 'appConfigUpdated' }).catch((err) => {
+      const event = channel === 'updateAppConfig' ? 'appConfigUpdated' : channel
+      invoke('emit_config_event', { channel: event }).catch((err) => {
         console.error(`[bridge] emit_config_event(${channel}) failed: ${err}`)
       })
       return

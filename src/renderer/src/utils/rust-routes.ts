@@ -80,7 +80,8 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   getCurrentProfileItem: { command: 'get_current_profile_item', args: noArgs },
   updateProfileItem: { command: 'update_profile_item', args: ([item]) => ({ item }) },
   removeProfileItem: { command: 'remove_profile_item', args: ([id]) => ({ id }) },
-  setProfileStr: { command: 'set_profile_str', args: ([id, str]) => ({ id, str }) },
+  // Rust 侧参数名是 content（见 config/profile.rs set_profile_str），不是 str
+  setProfileStr: { command: 'set_profile_str', args: ([id, content]) => ({ id, content }) },
   addProfileItem: { command: 'add_profile_item', args: ([item]) => ({ item }) },
   changeCurrentProfile: { command: 'change_current_profile', args: ([id]) => ({ id }) },
   convertMrsRuleset: {

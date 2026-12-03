@@ -127,7 +127,7 @@ export interface IpcApi {
   exportLocalBackup: () => Promise<boolean>
   importLocalBackup: () => Promise<boolean>
   // Theme
-  resolveThemes: () => Promise<{ key: string; label: string; content: string }[]>
+  resolveThemes: () => Promise<{ key: string; label: string }[]>
   fetchThemes: () => Promise<void>
   importThemes: (files: string[]) => Promise<void>
   readTheme: (theme: string) => Promise<string>

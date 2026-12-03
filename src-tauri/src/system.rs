@@ -41,9 +41,20 @@ pub async fn pick_files<R: Runtime>(
     let exts: Vec<&str> = ext.iter().map(String::as_str).collect();
     let filter = filter_name.unwrap_or_else(|| format!("{} file", ext.join(",")));
     let mut dialog = app.dialog().file().add_filter(filter, &exts);
-    if let Some(title) = title {
-        dialog = dialog.set_title(title);
-    }
+    // title 未传时用本地化默认标题（Electron 用 i18next.t('common.dialog.selectSubscriptionFile')）
+    let title = match title {
+        Some(t) => t,
+        None => {
+            let config = crate::config::app::get_app_config_value(&app, false)
+                .await
+                .unwrap_or_default();
+            crate::i18n::t(
+                crate::config::language(&config),
+                "common.dialog.selectSubscriptionFile",
+            )
+        }
+    };
+    dialog = dialog.set_title(title);
     // blocking_* 不能在主线程调用；async command 运行在 tokio 线程池上
     let Some(files) = dialog.blocking_pick_files() else {
         return Ok(None);
