@@ -54,6 +54,9 @@ pub fn normalize_max_log_file_size_mb(value: f64) -> u64 {
 static MAX_LOG_MB: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(DEFAULT_MAX_LOG_FILE_SIZE_MB);
 
+/// 内核日志写入开关（对照 `logFile.ts` 的 `coreLogDisabled`）。
+static CORE_LOG_DISABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn set_global_max_log_file_size_mb(value: f64) {
     MAX_LOG_MB.store(
         normalize_max_log_file_size_mb(value),
@@ -61,12 +64,25 @@ pub fn set_global_max_log_file_size_mb(value: f64) {
     );
 }
 
+/// `setCoreLogDisabled(value)`：用户开启 `mihomo.disableCoreLog` 后不再写入内核日志文件。
+pub fn set_core_log_disabled(value: bool) {
+    CORE_LOG_DISABLED.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn core_log_disabled() -> bool {
+    CORE_LOG_DISABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn max_bytes() -> u64 {
     MAX_LOG_MB.load(std::sync::atomic::Ordering::Relaxed) * MB
 }
 
 /// 把 bytes 追加到日志文件（带大小上限 + 压缩），与 `appendToFileWithLimit` 一致。
+/// 当 `disableCoreLog` 开启时跳过写入。
 pub async fn append_core_log(path: PathBuf, data: &[u8]) {
+    if core_log_disabled() {
+        return;
+    }
     append_to_file_with_limit(path, data, max_bytes()).await;
 }
 
@@ -173,5 +189,22 @@ mod tests {
         assert_eq!(normalize_max_log_file_size_mb(-5.0), 1);
         assert_eq!(normalize_max_log_file_size_mb(3.9), 3);
         assert_eq!(normalize_max_log_file_size_mb(f64::NAN), 10);
+    }
+
+    #[tokio::test]
+    async fn core_log_disabled_skips_writing() {
+        // m1-04：disableCoreLog 开启后 append_core_log 不应写任何字节。
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logs").join("core.log");
+
+        set_core_log_disabled(false);
+        append_core_log(path.clone(), b"hello").await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+
+        set_core_log_disabled(true);
+        append_core_log(path.clone(), b"more").await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+
+        set_core_log_disabled(false);
     }
 }

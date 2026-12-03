@@ -106,6 +106,12 @@ fn is_restarting() -> bool {
     STATE.lock().ok().map(|s| s.restarting).unwrap_or(false)
 }
 
+/// 子进程退出后是否触发非预期退出自动重启：仅当阶段为 Ready 且不在重启中。
+/// 用户主动 `restartCore` 会把 `restarting` 置为 true，从而避免一次重启触发两次启动。
+fn should_auto_restart(phase: Phase, restarting: bool) -> bool {
+    phase == Phase::Ready && !restarting
+}
+
 fn set_restarting(v: bool) {
     if let Ok(mut s) = STATE.lock() {
         s.restarting = v;
@@ -838,26 +844,19 @@ enum StdoutSignal {
     Reject(String),
 }
 
-async fn detect_stdout(
-    app: &tauri::AppHandle,
-    data_dir: &Path,
-    mode: StartupMode,
-    line: &str,
-) -> StdoutSignal {
+/// 就绪信号分类的纯逻辑（无副作用，便于测试）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StdoutSignalKind {
+    None,
+    TunPermissionDenied,
+    ControllerListenError,
+    ApiReady,
+}
+
+fn classify_stdout_line(line: &str, mode: StartupMode) -> StdoutSignalKind {
     // TUN 权限错误
     if line.contains("configure tun interface: operation not permitted") {
-        let app = app.clone();
-        let data_dir = data_dir.to_path_buf();
-        let lang = read_language(&data_dir);
-        let msg = crate::i18n::t(&lang, "tun.error.tunPermissionDenied");
-        // 禁 TUN 并刷新：走轻量直写（不走 patchControledMihomoConfig 的 重启/热更新 路径，
-        // 避免类型递归）。内核此时仍在运行，热更新 PATCH 由后台直接发起。
-        tauri::async_runtime::spawn(async move {
-            disable_tun_quiet(&app).await;
-            crate::events::notify(&app, "controledMihomoConfigUpdated");
-            crate::tray::rebuild_tray_menu(&app);
-        });
-        return StdoutSignal::Reject(msg);
+        return StdoutSignalKind::TunPermissionDenied;
     }
 
     // 控制器监听错误
@@ -867,16 +866,11 @@ async fn detect_stdout(
         line.contains("External controller unix listen error")
     };
     if is_controller_error {
-        log::error!("External controller listen error detected: {line}");
-        let lang = read_language(data_dir);
-        return StdoutSignal::Reject(crate::i18n::t(
-            &lang,
-            "mihomo.error.externalControllerListenError",
-        ));
+        return StdoutSignalKind::ControllerListenError;
     }
 
     if mode == StartupMode::PostUp {
-        return StdoutSignal::None;
+        return StdoutSignalKind::None;
     }
 
     let is_api_ready = if cfg!(target_os = "windows") {
@@ -885,9 +879,43 @@ async fn detect_stdout(
         line.contains("RESTful API unix listening at")
     };
     if is_api_ready {
-        StdoutSignal::ApiReady
+        StdoutSignalKind::ApiReady
     } else {
-        StdoutSignal::None
+        StdoutSignalKind::None
+    }
+}
+
+async fn detect_stdout(
+    app: &tauri::AppHandle,
+    data_dir: &Path,
+    mode: StartupMode,
+    line: &str,
+) -> StdoutSignal {
+    match classify_stdout_line(line, mode) {
+        StdoutSignalKind::TunPermissionDenied => {
+            let app = app.clone();
+            let data_dir = data_dir.to_path_buf();
+            let lang = read_language(&data_dir);
+            let msg = crate::i18n::t(&lang, "tun.error.tunPermissionDenied");
+            // 禁 TUN 并刷新：走轻量直写（不走 patchControledMihomoConfig 的 重启/热更新 路径，
+            // 避免类型递归）。内核此时仍在运行，热更新 PATCH 由后台直接发起。
+            tauri::async_runtime::spawn(async move {
+                disable_tun_quiet(&app).await;
+                crate::events::notify(&app, "controledMihomoConfigUpdated");
+                crate::tray::rebuild_tray_menu(&app);
+            });
+            StdoutSignal::Reject(msg)
+        }
+        StdoutSignalKind::ControllerListenError => {
+            log::error!("External controller listen error detected: {line}");
+            let lang = read_language(data_dir);
+            StdoutSignal::Reject(crate::i18n::t(
+                &lang,
+                "mihomo.error.externalControllerListenError",
+            ))
+        }
+        StdoutSignalKind::ApiReady => StdoutSignal::ApiReady,
+        StdoutSignalKind::None => StdoutSignal::None,
     }
 }
 
@@ -926,15 +954,77 @@ fn complete_core_startup(app: &tauri::AppHandle, log_level: &str) {
             log::warn!("[Manager] Failed to sync runtime config to Gist: {e}");
         }
         let _ = crate::mihomo_api::patch_mihomo_config(json!({ "log-level": log_level })).await;
+        // 异步验证 mixed-port 是否绑定成功，不阻塞启动流程（旧进程退出后的 TIME_WAIT
+        // 可能让新进程核在 mixed-port 上绑定到 0）。
+        if let Err(e) = verify_port_binding(&app).await {
+            log::warn!("Port binding verification failed: {e}");
+        }
     });
 }
 
-/// 启动已准备好配置的内核，返回就绪 future。
+/// 让内核监听 `expected_port`：运行时端口不符（如被占用后为 0）就 PATCH 重绑，
+/// 返回最终端口。对照 `manager.ts` 的 `bindMixedPort`。
+async fn bind_mixed_port(
+    expected_port: u16,
+    max_retries: u32,
+    base_delay_ms: u64,
+) -> Result<Option<u16>, String> {
+    for attempt in 1..=max_retries.saturating_add(1) {
+        let cfg = crate::mihomo_api::get_mihomo_runtime_config().await?;
+        let actual_port = cfg
+            .get("mixed-port")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as u16);
+        if actual_port == Some(expected_port) {
+            if attempt > 1 {
+                log::info!("mixed-port {expected_port} bound successfully on attempt {attempt}");
+            }
+            return Ok(actual_port);
+        }
+        if attempt > max_retries {
+            return Ok(actual_port);
+        }
+        log::warn!(
+            "mixed-port mismatch: expected {expected_port}, got {:?} (attempt {attempt}/{max_retries})",
+            actual_port
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(
+            base_delay_ms * attempt as u64,
+        ))
+        .await;
+        if let Err(e) =
+            crate::mihomo_api::patch_mihomo_config(json!({ "mixed-port": expected_port })).await
+        {
+            log::warn!("PATCH mixed-port failed on attempt {attempt}: {e}");
+        }
+    }
+    Ok(None)
+}
+
+/// 验证 mixed-port 是否绑定成功，失败时重试 PATCH，与 `manager.ts` 的 `verifyPortBinding` 一致。
+async fn verify_port_binding(app: &tauri::AppHandle) -> Result<(), String> {
+    let mihomo_config = crate::config::mihomo::get_controled_mihomo_config_impl(app, false).await?;
+    let expected_port = match mihomo_config.get("mixed-port").and_then(|v| v.as_u64()) {
+        Some(p) if p != 0 => p as u16,
+        _ => return Ok(()),
+    };
+
+    let actual_port = bind_mixed_port(expected_port, 3, 1000).await?;
+    if actual_port != Some(expected_port) {
+        log::error!(
+            "Failed to bind mixed-port {expected_port} after 3 retries, current port: {:?}. System proxy may not work.",
+            actual_port
+        );
+    }
+    Ok(())
+}
+
+/// 启动已准备好配置的内核，返回就绪 future（成功后为 `Ok(())`，失败携带原因）。
 async fn start_prepared_core(
     app: tauri::AppHandle,
     data_dir: PathBuf,
     config: CoreConfig,
-) -> Result<tokio::task::JoinHandle<()>, String> {
+) -> Result<tokio::task::JoinHandle<Result<(), String>>, String> {
     ensure_not_shutting_down()?;
 
     let mut proc = spawn_core_process(&config)?;
@@ -953,7 +1043,7 @@ async fn start_prepared_core(
             crate::template::current_platform(),
             pid
         );
-        return Ok(tokio::spawn(async {}));
+        return Ok(tokio::spawn(async { Ok(()) }));
     }
 
     set_child_pid(pid);
@@ -1035,33 +1125,31 @@ async fn start_prepared_core(
             status.as_ref().ok().map(|s| s.code())
         );
         set_child_pid(None);
-        if phase() == Phase::ShuttingDown || is_restarting() {
+        if !should_auto_restart(phase(), is_restarting()) {
             return;
         }
-        if phase() == Phase::Ready {
-            log::info!("Try Restart Core after unexpected exit");
-            if let Err(e) = restart_core_after_unexpected_exit(app_for_monitor).await {
-                log::error!("Automatic core recovery failed: {e}");
-            }
+        log::info!("Try Restart Core after unexpected exit");
+        if let Err(e) = restart_core_after_unexpected_exit(app_for_monitor).await {
+            log::error!("Automatic core recovery failed: {e}");
         }
     });
 
-    // 返回一个后台任务作为 readiness handle（实际就绪等待由内部 oneshot 承载）
+    // 返回一个后台任务作为 readiness handle：就绪/拒绝/超时/取消都会把结果传播给调用方。
     let handle = tokio::spawn(async move {
         let timeout = tokio::time::sleep(CORE_HOOK_TIMEOUT);
         tokio::pin!(timeout);
         tokio::select! {
             _ = cancel.notified() => {
-                // 取消：什么都不做
+                Err("Core startup was cancelled by a stop request".to_string())
             }
             _ = &mut timeout => {
-                log::warn!("Timed out waiting for core API readiness: {}ms", CORE_HOOK_TIMEOUT.as_millis());
+                Err(format!("Timed out waiting for core API readiness: {}ms", CORE_HOOK_TIMEOUT.as_millis()))
             }
             r = rx => {
                 match r {
-                    Ok(Ok(())) => {}
-                    Ok(Err(e)) => log::warn!("Core startup failed: {e}"),
-                    Err(_) => {}
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(e)) => Err(e),
+                    Err(_) => Err("Core startup readiness channel closed unexpectedly".to_string()),
                 }
             }
         }
@@ -1091,7 +1179,7 @@ async fn start_core_internal(
     app: &tauri::AppHandle,
     detached: bool,
     skip_stop: bool,
-) -> Result<tokio::task::JoinHandle<()>, String> {
+) -> Result<tokio::task::JoinHandle<Result<(), String>>, String> {
     ensure_not_shutting_down()?;
     let data_dir = paths::data_dir(app)?;
     let config = prepare_core(app, detached, skip_stop, &PrepareOptions::default()).await?;
@@ -1103,7 +1191,7 @@ async fn queue_core_start(
     app: tauri::AppHandle,
     detached: bool,
     skip_stop: bool,
-) -> Result<tokio::task::JoinHandle<()>, String> {
+) -> Result<tokio::task::JoinHandle<Result<(), String>>, String> {
     let _guard = OP_QUEUE
         .clone()
         .acquire_owned()
@@ -1111,7 +1199,7 @@ async fn queue_core_start(
         .map_err(|e| e.to_string())?;
     ensure_not_shutting_down()?;
     if !detached && !skip_stop && has_core_process() {
-        return Ok(tokio::spawn(async {}));
+        return Ok(tokio::spawn(async { Ok(()) }));
     }
     start_core_internal(&app, detached, skip_stop).await
 }
@@ -1124,8 +1212,9 @@ pub async fn start_core(
 ) -> Result<(), String> {
     ensure_core_operation_allowed()?;
     let handle = queue_core_start(app, detached, skip_stop).await?;
-    let _ = handle.await;
-    Ok(())
+    handle
+        .await
+        .map_err(|e| format!("Core start failed: {e}"))?
 }
 
 /// `startCoreForStartup`：安全检查通过后由主流程调用，仍受退出状态保护。
@@ -1137,8 +1226,9 @@ pub async fn start_core_for_startup(app: tauri::AppHandle) -> Result<(), String>
     }
     ensure_not_shutting_down()?;
     let handle = queue_core_start(app, false, false).await?;
-    let _ = handle.await;
-    Ok(())
+    handle
+        .await
+        .map_err(|e| format!("Core start failed: {e}"))?
 }
 
 async fn stop_core_internal(
@@ -1236,8 +1326,35 @@ async fn restart_core_once(app: tauri::AppHandle, force_stop: bool) -> Result<()
     stop_core_internal(&app, &data_dir, force_stop).await?;
     prepare_core_runtime(&app, &data_dir, &config).await?;
     let handle = start_prepared_core(app, data_dir, config).await?;
-    let _ = handle.await;
-    Ok(())
+    handle
+        .await
+        .map_err(|e| format!("Core start failed: {e}"))?
+}
+
+/// 用「重启中」标志包裹一次重启：内部 SIGINT 旧 child 时，进程退出监听器
+/// 会看到 `is_restarting()==true` 从而跳过非预期退出的自动重启，避免一次用户启动触发两次重启。
+async fn track_core_restart(
+    app: tauri::AppHandle,
+    force_stop: bool,
+    retry: bool,
+) -> Result<(), String> {
+    set_restarting(true);
+    let result = async {
+        match restart_core_once(app.clone(), force_stop).await {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                if !retry || phase() == Phase::ShuttingDown {
+                    return Err(e);
+                }
+                log::warn!("Automatic core restart failed (attempt 1/2), retrying: {e}");
+                tokio::time::sleep(AUTOMATIC_RESTART_DELAY).await;
+                restart_core_once(app, force_stop).await
+            }
+        }
+    }
+    .await;
+    set_restarting(false);
+    result
 }
 
 fn restart_core_after_unexpected_exit(
@@ -1246,38 +1363,34 @@ fn restart_core_after_unexpected_exit(
     // 装箱以打断「start_prepared_core → monitor → restart → start_prepared_core」的类型递归。
     Box::pin(async move {
         ensure_core_operation_allowed()?;
-        set_restarting(true);
-        let result = async {
-            match restart_core_once(app.clone(), true).await {
-                Ok(()) => Ok(()),
-                Err(e) => {
-                    if phase() == Phase::ShuttingDown {
-                        return Err(e);
-                    }
-                    log::warn!("Automatic core restart failed (attempt 1/2), retrying: {e}");
-                    tokio::time::sleep(AUTOMATIC_RESTART_DELAY).await;
-                    restart_core_once(app, true).await
-                }
-            }
-        }
-        .await;
-        set_restarting(false);
-        result
+        track_core_restart(app, true, true).await
     })
 }
 
 /// `restartCore(forceStop)`。
 pub async fn restart_core(app: tauri::AppHandle, force_stop: bool) -> Result<(), String> {
     ensure_core_operation_allowed()?;
-    restart_core_once(app, force_stop).await
+    track_core_restart(app, force_stop, false).await
 }
 
 /// `keepCoreAlive`：启动 detached 内核，返回是否成功。
 pub async fn keep_core_alive(app: tauri::AppHandle) -> bool {
-    match start_core(app, true, false).await {
+    match start_core(app.clone(), true, false).await {
         Ok(()) => true,
         Err(e) => {
             log::error!("keepCoreAlive failed: {e}");
+            // 对照 TS：轻量模式下内核启动失败时弹出错误框，避免无声退出代理。
+            let lang = crate::config::app::get_app_config_value(&app, false)
+                .await
+                .map(|c| {
+                    c.get("language")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("zh-CN")
+                        .to_string()
+                })
+                .unwrap_or_else(|_| "zh-CN".to_string());
+            let title = crate::i18n::t(&lang, "mihomo.error.coreStartFailed");
+            let _ = crate::permissions::show_error_dialog(&app, title, e).await;
             false
         }
     }
@@ -1321,7 +1434,10 @@ pub fn complete_core_initialization(can_start: bool) {
 /// `restartCore` channel。
 #[tauri::command]
 pub async fn restart_core_cmd(app: tauri::AppHandle) -> Result<(), String> {
-    restart_core(app, false).await
+    restart_core(app.clone(), false).await?;
+    // 对照 TS：restartCore 后广播 appConfigUpdated，让渲染层刷新 app-config 派生的状态。
+    crate::events::notify(&app, "appConfigUpdated");
+    Ok(())
 }
 
 /// `quitWithoutCore` channel。
@@ -1400,6 +1516,54 @@ mod tests {
         assert_eq!(
             work_config_path(d, true, None),
             Path::new("/data/work/default/config.yaml")
+        );
+    }
+
+    #[test]
+    fn auto_restart_decision_skips_when_restarting() {
+        // m1-01：用户主动 restartCore 会置 restarting=true，非预期退出监听器不应再出发自动重启。
+        assert!(should_auto_restart(Phase::Ready, false));
+        assert!(!should_auto_restart(Phase::Ready, true));
+        assert!(!should_auto_restart(Phase::ShuttingDown, false));
+        assert!(!should_auto_restart(Phase::Blocked, false));
+        assert!(!should_auto_restart(Phase::Initializing, false));
+    }
+
+    #[test]
+    fn classifies_stdout_readiness_and_errors() {
+        // m1-02：TUN / 控制器监听错误必须是 Reject，API 就绪是 ApiReady。
+        assert_eq!(
+            classify_stdout_line(
+                "configure tun interface: operation not permitted",
+                StartupMode::Log
+            ),
+            StdoutSignalKind::TunPermissionDenied
+        );
+        let controller_err = if cfg!(target_os = "windows") {
+            "External controller pipe listen error: ..."
+        } else {
+            "External controller unix listen error: ..."
+        };
+        assert_eq!(
+            classify_stdout_line(controller_err, StartupMode::Log),
+            StdoutSignalKind::ControllerListenError
+        );
+        let api_ready = if cfg!(target_os = "windows") {
+            "RESTful API pipe listening at ..."
+        } else {
+            "RESTful API unix listening at ..."
+        };
+        assert_eq!(
+            classify_stdout_line(api_ready, StartupMode::Log),
+            StdoutSignalKind::ApiReady
+        );
+        assert_eq!(
+            classify_stdout_line(api_ready, StartupMode::PostUp),
+            StdoutSignalKind::None
+        );
+        assert_eq!(
+            classify_stdout_line("some unrelated log line", StartupMode::Log),
+            StdoutSignalKind::None
         );
     }
 }

@@ -265,15 +265,27 @@ pub fn run() {
                 }
 
                 core_manager::begin_core_initialization();
-                let can_start =
-                    match core_manager::start_core_for_startup(app_for_core.clone()).await {
-                        Ok(()) => true,
-                        Err(e) => {
-                            log::error!("Core startup failed: {e}");
-                            false
-                        }
-                    };
-                core_manager::complete_core_initialization(can_start);
+                let start_result = core_manager::start_core_for_startup(app_for_core.clone()).await;
+                let can_start = start_result.is_ok();
+                if let Err(e) = start_result {
+                    log::error!("Core startup failed: {e}");
+                    // 参照 Electron 版：内核启动失败会向用户弹错误框，但不会把阶段置为
+                    // Blocked（安全检查和内核启动是两个独立环节，失败后仍允许手动重试）。
+                    let lang = crate::config::app::get_app_config_value(&app_for_core, false)
+                        .await
+                        .map(|c| {
+                            c.get("language")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("zh-CN")
+                                .to_string()
+                        })
+                        .unwrap_or_else(|_| "zh-CN".to_string());
+                    let title = crate::i18n::t(&lang, "mihomo.error.coreStartFailed");
+                    let _ = permissions::show_error_dialog(&app_for_core, title, e).await;
+                }
+                // 内核启动失败不应进入 Blocked（Blocked 只用于安全校验失败，而 Rust
+                // 当前没有独立的安全校验环节；对照 TS 的 finally { completeCoreInitialization(true) }）。
+                core_manager::complete_core_initialization(true);
 
                 if can_start {
                     // 核心就绪后启动附属服务（L3：订阅更新 / 自动切换 / 运行时诊断），

@@ -58,6 +58,12 @@ pub async fn get_app_config_impl<R: Runtime>(
         value["maxLogFileSize"] = normalized;
         store_and_write(app_store(), &path, value.clone()).await?;
     }
+    // 侧效果：把日志上限 / 内核日志开关推到 logFile 子系统（对照 app.ts 的
+    // setGlobalMaxLogFileSizeMB / setCoreLogDisabled）。
+    if let Some(mb) = value["maxLogFileSize"].as_u64() {
+        crate::core_log::set_global_max_log_file_size_mb(mb as f64);
+    }
+    crate::core_log::set_core_log_disabled(value["disableCoreLog"] == Value::Bool(true));
     Ok(value)
 }
 
@@ -107,7 +113,12 @@ pub async fn patch_app_config_impl<R: Runtime>(
     }
     next["maxLogFileSize"] = normalize_max_log_file_size_mb(&next["maxLogFileSize"]);
 
-    store_and_write(app_store(), &path, next).await?;
+    store_and_write(app_store(), &path, next.clone()).await?;
+    // 侧效果：日志上限 / 内核日志开关立即生效（对照 app.ts）。
+    if let Some(mb) = next["maxLogFileSize"].as_u64() {
+        crate::core_log::set_global_max_log_file_size_mb(mb as f64);
+    }
+    crate::core_log::set_core_log_disabled(next["disableCoreLog"] == Value::Bool(true));
     emit_app_config_updated(app);
     Ok(())
 }
