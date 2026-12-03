@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/nicco-io/tauri-apps-api/main/tooling/cli/schema.json",
   "identifier": "main-capability",
   "description": "Main window permissions",
-  "windows": ["main", "floating"],
+  "windows": ["main", "floating", "popover"],
   "permissions": [
     "core:default",
     "core:window:default",

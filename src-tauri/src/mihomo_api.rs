@@ -1188,7 +1188,10 @@ async fn connect_stream(kind: &StreamKind) -> Result<(), String> {
                         if !is_current(&kind2, generation) {
                             break;
                         }
-                        emit_event(&kind2, &event, &t);
+                        // 界面看不见时不往 WebView 推数据（托盘 tooltip 仍由 Rust 直接更新）
+                        if crate::events::ui_visible() {
+                            emit_event(&kind2, &event, &t);
+                        }
                         if matches!(kind2, StreamKind::Traffic) {
                             emit_traffic_tooltip(&t);
                         }

@@ -279,6 +279,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
         if let TrayIconEvent::Click {
             button,
             button_state: tauri::tray::MouseButtonState::Up,
+            rect,
             ..
         } = event
         {
@@ -288,7 +289,14 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
                 (button, swap),
                 (MouseButton::Left, false) | (MouseButton::Right, true)
             ) {
-                crate::commands::trigger_main_window_from_tray(&app);
+                // 托盘弹窗就是整个 app 的界面；托盘事件的矩形是物理像素
+                let scale = app
+                    .primary_monitor()
+                    .ok()
+                    .flatten()
+                    .map(|m| m.scale_factor())
+                    .unwrap_or(1.0);
+                crate::popover::toggle(&app, crate::popover::rect_to_px(&rect, scale));
             }
         }
     });

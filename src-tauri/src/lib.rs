@@ -32,6 +32,7 @@ mod pac;
 mod paths;
 mod permissions;
 mod plugin;
+mod popover;
 mod port_fallback;
 mod profile_updater;
 mod runtime_health;
@@ -87,6 +88,7 @@ pub fn run() {
             system::pick_files,
             system::open_data_file,
             glass::liquid_glass_enabled,
+            popover::hide_popover,
             files::get_rule_str,
             files::set_rule_str,
             files::get_override,
@@ -251,6 +253,10 @@ pub fn run() {
             // 必须在托盘等读取配置之前：Electron 版配置较新时导入
             crate::init::import_electron_config_if_newer(&app_handle);
             tray::setup_tray(&app_handle)?;
+            // 托盘弹窗启动时就建好并隐藏，点开时只需定位和显示
+            if let Err(e) = popover::create(&app_handle) {
+                log::error!("create popover window failed: {e}");
+            }
 
             if let Some(w) = app.get_webview_window("main") {
                 glass::apply(&w);

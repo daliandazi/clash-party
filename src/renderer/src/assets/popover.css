@@ -1,0 +1,49 @@
+/* 托盘弹窗：窗口底由系统原生玻璃提供，页面本身保持透明 */
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.paused * {
+  animation-play-state: paused !important;
+}
+.pv-root {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #1d1d1f;
+}
+@media (prefers-color-scheme: dark) {
+  .pv-root {
+    color: #f5f5f7;
+  }
+}
+.pv-placeholder {
+  text-align: center;
+}
+.pv-title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.pv-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  opacity: 0.7;
+}
+.pv-note {
+  margin-top: 16px;
+  font-size: 11px;
+  opacity: 0.45;
+}

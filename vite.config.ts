@@ -43,7 +43,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: resolve('src/renderer/index.html'),
-        floating: resolve('src/renderer/floating.html')
+        floating: resolve('src/renderer/floating.html'),
+        popover: resolve('src/renderer/popover.html')
       }
     }
   },

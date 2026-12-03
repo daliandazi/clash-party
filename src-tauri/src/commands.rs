@@ -92,11 +92,6 @@ pub fn trigger_main_window_force<R: Runtime>(app: &AppHandle<R>) {
     let _ = trigger_main(app, Some(true));
 }
 
-/// 托盘左键点击：与 Electron `triggerMainWindow()`（无 force）一致。
-pub fn trigger_main_window_from_tray<R: Runtime>(app: &AppHandle<R>) {
-    let _ = trigger_main(app, None);
-}
-
 fn trigger_main<R: Runtime>(app: &AppHandle<R>, force: Option<bool>) -> Result<(), String> {
     let w = main_window(app)?;
     let behavior = read_trigger_behavior(&paths::app_config_path(&paths::data_dir(app)?));

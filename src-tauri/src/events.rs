@@ -51,3 +51,17 @@ pub fn set_app_handle(app: &tauri::AppHandle) {
 pub fn latest_app_handle() -> Option<tauri::AppHandle> {
     APP_HANDLE.lock().ok().and_then(|g| g.clone())
 }
+
+// ---------------------------------------------------------------------------
+// 界面可见性：界面看不见时不往 WebView 推高频数据（流量、连接、日志），避免后台耗电和卡顿
+// ---------------------------------------------------------------------------
+
+static UI_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_ui_visible(visible: bool) {
+    UI_VISIBLE.store(visible, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn ui_visible() -> bool {
+    UI_VISIBLE.load(std::sync::atomic::Ordering::Relaxed)
+}
