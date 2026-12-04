@@ -29,6 +29,17 @@ fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>
     Ok(w)
 }
 
+/// 关闭主窗口：直接销毁而不是隐藏，释放它的 WebView 进程（约 80 MB）。
+/// 主窗口只在打开完整页面时用，下次打开会按需重建（见 `ensure_main_window`）。
+/// 托盘弹窗才是常驻界面，不受影响。
+pub fn close_main<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.destroy();
+    }
+    crate::events::set_window_visible(MAIN, false);
+    hide_dock_if_configured(app);
+}
+
 fn main_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, String> {
     app.get_webview_window(MAIN)
         .ok_or_else(|| "main window not found".to_string())
@@ -99,8 +110,7 @@ pub fn show_main_window<R: Runtime>(app: AppHandle<R>) {
 
 #[tauri::command]
 pub fn hide_main_window<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    main_window(&app)?.hide().map_err(|e| e.to_string())?;
-    crate::events::set_window_visible(MAIN, false);
+    close_main(&app);
     Ok(())
 }
 
@@ -122,9 +132,7 @@ fn trigger_main<R: Runtime>(app: &AppHandle<R>, force: Option<bool>) -> Result<(
     let behavior = read_trigger_behavior(&paths::app_config_path(&paths::data_dir(app)?));
     let visible = w.is_visible().unwrap_or(false);
     if should_hide(force.unwrap_or(false), &behavior, visible) {
-        w.hide().map_err(|e| e.to_string())?;
-        crate::events::set_window_visible(MAIN, false);
-        hide_dock_if_configured(app);
+        close_main(app);
         Ok(())
     } else {
         show_main(app);

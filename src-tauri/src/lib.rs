@@ -275,12 +275,11 @@ pub fn run() {
             delay_cache::get_delay_history,
         ])
         .on_window_event(|window, event| {
-            // 与 Electron 版一致：关闭主窗口只是隐藏，托盘仍可唤回
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+            // 关闭主窗口：真正销毁（不再只是隐藏），释放 WebView 进程的内存；
+            // 托盘弹窗是常驻界面，需要时主窗口按需重建
+            if let tauri::WindowEvent::CloseRequested { .. } = event
                 && window.label() == "main"
             {
-                api.prevent_close();
-                let _ = window.hide();
                 crate::events::set_window_visible("main", false);
                 commands::hide_dock_if_configured(window.app_handle());
             }
@@ -416,6 +415,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
+            // 关窗口（code 为 None）不退出：这是托盘应用，只有点「退出」（app.exit，code 为 Some）才退
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
+            {
+                api.prevent_exit();
+                return;
+            }
             if let tauri::RunEvent::Exit = event {
                 // 兜底：退出清理无论卡在哪（2026-12-04 实测点退出后主线程永久阻塞），
                 // 3 秒后强制停内核并结束进程，保证「退出」一定能退出。
