@@ -3,11 +3,13 @@
 mod admin;
 mod age;
 mod app_config;
+mod app_log;
 mod auto_proxy_switch;
 mod autorun;
 mod backup;
 mod commands;
 mod config;
+mod core_health;
 mod core_log;
 mod core_manager;
 mod core_process;
@@ -84,7 +86,6 @@ fn sys_proxy_startup_action(enable: bool, core_ok: bool) -> bool {
 }
 
 pub fn run() {
-    env_logger::init();
     // 必须在创建任何 reqwest Client 之前安装；重复安装返回 Err，可忽略
     let _ = rustls::crypto::ring::default_provider().install_default();
     let builder = tauri::Builder::default()
@@ -288,6 +289,10 @@ pub fn run() {
             let app_handle = app.handle().clone();
             events::set_app_handle(&app_handle);
             paths::init_data_dir(&app_handle);
+            // 应用日志写文件（data/logs/app-日期.log），越早越好
+            if let Ok(dir) = paths::data_dir(&app_handle) {
+                app_log::init(&dir);
+            }
             // 读回上次的测速结果（首次打开弹窗就能看到延迟）
             if let Ok(dir) = paths::data_dir(&app_handle) {
                 delay_cache::init(&dir);
@@ -401,6 +406,8 @@ pub fn run() {
 
             // 网络切换（换 Wi-Fi / 断网重连）后内核可能还绑着旧网卡，探测不通就重启内核
             network_watch::start(app_handle.clone());
+            // 内核「假活」检测：进程在但转发不动时自动重启（带日志）
+            core_health::start(app_handle.clone());
 
             Ok(())
         });
