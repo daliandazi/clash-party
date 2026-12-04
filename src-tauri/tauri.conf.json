@@ -43,7 +43,8 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "resizable": false,
-        "url": "/floating.html"
+        "url": "/floating.html",
+        "create": false
       }
     ],
     "security": {
