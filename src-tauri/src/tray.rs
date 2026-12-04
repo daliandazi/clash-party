@@ -23,11 +23,8 @@ const ICON_TEMPLATE: &[u8] = include_bytes!("../../resources/iconTemplate.png");
 
 #[cfg(not(target_os = "macos"))]
 const ICON_WHITE: &[u8] = include_bytes!("../../resources/icon.png");
-#[cfg(not(target_os = "macos"))]
 const ICON_BLUE: &[u8] = include_bytes!("../../resources/icon_blue.png");
-#[cfg(not(target_os = "macos"))]
 const ICON_GREEN: &[u8] = include_bytes!("../../resources/icon_green.png");
-#[cfg(not(target_os = "macos"))]
 const ICON_RED: &[u8] = include_bytes!("../../resources/icon_red.png");
 
 // ---------------------------------------------------------------------------
@@ -149,12 +146,18 @@ fn mode_label(lang: &str, mode: &str) -> String {
     i18n::t(lang, key)
 }
 
-/// 托盘状态图标：macOS 用模板图，其他平台用对应颜色的 png。
+/// 托盘状态图标。macOS：未开代理用模板图（随菜单栏深浅色自适应），
+/// 开了系统代理 / TUN 用对应颜色的 png（蓝=系统代理，绿=TUN，红=两者），与 Electron 版一致。
+/// 之前 macOS 一律返回模板图，开代理后图标不变。
 fn icon_bytes(status: TrayIconStatus) -> &'static [u8] {
     #[cfg(target_os = "macos")]
     {
-        let _ = status;
-        ICON_TEMPLATE
+        match status {
+            TrayIconStatus::White => ICON_TEMPLATE,
+            TrayIconStatus::Blue => ICON_BLUE,
+            TrayIconStatus::Green => ICON_GREEN,
+            TrayIconStatus::Red => ICON_RED,
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -164,6 +167,25 @@ fn icon_bytes(status: TrayIconStatus) -> &'static [u8] {
             TrayIconStatus::Green => ICON_GREEN,
             TrayIconStatus::Red => ICON_RED,
         }
+    }
+}
+
+/// 彩色图不能当模板图（模板图会被系统染成单色）。
+pub fn icon_is_template(status: TrayIconStatus) -> bool {
+    cfg!(target_os = "macos") && status == TrayIconStatus::White
+}
+
+fn set_status_icon<R: Runtime>(tray: &tauri::tray::TrayIcon<R>, status: TrayIconStatus) {
+    let Some(img) = image_from_bytes(icon_bytes(status)) else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let _ = tray.set_icon_with_as_template(Some(img), icon_is_template(status));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = tray.set_icon(Some(img));
     }
 }
 
@@ -251,7 +273,11 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
         return Ok(());
     }
 
-    let status = current_status(app);
+    let status = if config.disable_tray_icon_color() {
+        TrayIconStatus::White
+    } else {
+        current_status(app)
+    };
     let image = image_from_bytes(icon_bytes(status)).ok_or("tray icon load failed")?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -260,7 +286,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
 
     #[cfg(target_os = "macos")]
     {
-        builder = builder.icon_as_template(true);
+        builder = builder.icon_as_template(icon_is_template(status));
     }
 
     let tray = builder.build(app)?;
@@ -920,9 +946,7 @@ pub fn refresh_tray_icon<R: Runtime>(app: &AppHandle<R>) {
     } else {
         status
     };
-    if let Some(img) = image_from_bytes(icon_bytes(final_status)) {
-        let _ = tray.set_icon(Some(img));
-    }
+    set_status_icon(&tray, final_status);
     let _ = tray.set_tooltip(Some(build_tooltip(&config, &mihomo, false)));
 }
 
@@ -1085,9 +1109,7 @@ pub fn update_tray_icon_immediate<R: Runtime>(
     } else {
         status
     };
-    if let Some(img) = image_from_bytes(icon_bytes(final_status)) {
-        let _ = tray.set_icon(Some(img));
-    }
+    set_status_icon(&tray, final_status);
     let _ = tray.set_tooltip(Some(tooltip(false)));
 }
 
@@ -1152,6 +1174,25 @@ pub fn copy_env<R: Runtime>(app: AppHandle<R>, env_type: String) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_icons_differ_and_only_idle_is_template() {
+        // 开代理 / TUN 后图标必须变化（之前 macOS 一律用模板图，开了代理看不出来）
+        let idle = icon_bytes(TrayIconStatus::White);
+        for s in [
+            TrayIconStatus::Blue,
+            TrayIconStatus::Green,
+            TrayIconStatus::Red,
+        ] {
+            assert_ne!(icon_bytes(s), idle, "{s:?} 应与未开代理的图标不同");
+            assert!(!icon_is_template(s), "{s:?} 彩色图不能当模板图");
+            assert!(image_from_bytes(icon_bytes(s)).is_some());
+        }
+        assert_eq!(
+            icon_is_template(TrayIconStatus::White),
+            cfg!(target_os = "macos")
+        );
+    }
 
     #[test]
     fn formats_env_text_like_tray_ts() {

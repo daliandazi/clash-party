@@ -12,6 +12,8 @@ pub const POPOVER: &str = "popover";
 /// 逻辑尺寸（pt），与设计稿一致。
 pub const WIDTH: f64 = 360.0;
 pub const HEIGHT: f64 = 620.0;
+/// 弹窗圆角（pt），与设计稿一致。
+const CORNER_RADIUS: f64 = 22.0;
 /// 弹窗与菜单栏图标之间的间距（pt）。
 const GAP: f64 = 6.0;
 /// 弹窗与屏幕边缘的最小距离（pt）。
@@ -84,6 +86,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .resizable(false)
         .decorations(false)
         .transparent(true)
+        // 透明窗口的系统阴影按内容 alpha 计算，圆角会得到圆角阴影
         .shadow(true)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -92,7 +95,7 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .focused(false)
         .build()?;
 
-    crate::glass::apply(&window);
+    crate::glass::apply_rounded(&window, CORNER_RADIUS);
 
     let handle = app.clone();
     window.on_window_event(move |event| {

@@ -14,6 +14,8 @@ use crate::paths;
 
 const CORE_HOOK_TIMEOUT: Duration = Duration::from_secs(30);
 const AUTOMATIC_RESTART_DELAY: Duration = Duration::from_millis(750);
+/// 旧内核收到 SIGINT 后的退出宽限（拆 TUN 网卡 / 路由通常 < 1 秒）。
+const OLD_CORE_EXIT_GRACE: Duration = Duration::from_secs(5);
 const CORE_PROCESS_NAMES: [&str; 3] = ["mihomo", "mihomo-alpha", "mihomo-smart"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +68,12 @@ fn phase() -> Phase {
 fn set_phase(p: Phase) {
     if let Ok(mut s) = STATE.lock() {
         s.phase = p;
+    }
+}
+
+fn clear_core_ready() {
+    if let Ok(mut s) = STATE.lock() {
+        s.ready_at = None;
     }
 }
 
@@ -318,6 +326,23 @@ async fn send_signal(pid: u32, sig: Signal) {
     #[cfg(not(any(unix, windows)))]
     {
         let _ = (pid, sig);
+    }
+}
+
+/// 等进程退出：先等 `grace`，还在就 SIGKILL 再等 1 秒。
+async fn wait_process_exit(pid: u32, grace: Duration) {
+    let deadline = std::time::Instant::now() + grace;
+    while process_alive(pid).await {
+        if std::time::Instant::now() >= deadline {
+            log::warn!("Core {pid} did not exit within {grace:?}, sending SIGKILL");
+            send_signal(pid, Signal::Kill).await;
+            let kill_deadline = std::time::Instant::now() + Duration::from_secs(1);
+            while process_alive(pid).await && std::time::Instant::now() < kill_deadline {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -981,7 +1006,69 @@ fn complete_core_startup(app: &tauri::AppHandle, log_level: &str) {
         if let Err(e) = verify_port_binding(&app).await {
             log::warn!("Port binding verification failed: {e}");
         }
+        // TUN 起来后再确认一次没被拆掉（见 ensure_tun_healthy）
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        ensure_tun_healthy(&app).await;
     });
+}
+
+/// TUN 是否需要修复：配置里开着，但内核报告没开，或 utun 网卡不存在。
+pub fn tun_needs_repair(wanted: bool, runtime_enabled: bool, device_present: Option<bool>) -> bool {
+    wanted && (!runtime_enabled || device_present == Some(false))
+}
+
+/// 配置开了 TUN 时，确认内核里的 TUN 真的在工作；不在就关再开一次（不重启内核）。
+///
+/// 2026-12-04 实测：网络切换后重启内核，新内核的 TUN 刚建好就被旧内核的退出清理拆掉，
+/// 之后内核报告 `tun.enable=false`、utun 网卡消失，走 TUN 的连接全断；切节点、开关系统代理
+/// 都不会重建 TUN，只能重启 app。返回 true 表示 TUN 正常（或没开）。
+pub async fn ensure_tun_healthy(app: &tauri::AppHandle) -> bool {
+    let Ok(controlled) = crate::config::mihomo::get_controled_mihomo_config_impl(app, false).await
+    else {
+        return true;
+    };
+    let tun = controlled.get("tun").cloned().unwrap_or(Value::Null);
+    let wanted = tun.get("enable").and_then(|v| v.as_bool()) == Some(true);
+    if !wanted {
+        return true;
+    }
+    let runtime_enabled = crate::mihomo_api::get_mihomo_runtime_config()
+        .await
+        .ok()
+        .and_then(|c| c.get("tun")?.get("enable")?.as_bool())
+        .unwrap_or(false);
+    // 只对固定名字的 utun 设备做网卡检查（自动分配名字时无法判断）
+    let device_present = tun
+        .get("device")
+        .and_then(|d| d.as_str())
+        .filter(|d| d.starts_with("utun") && d.len() > 4)
+        .map(|d| {
+            if_addrs::get_if_addrs()
+                .map(|l| l.iter().any(|i| i.name == d))
+                .unwrap_or(true)
+        });
+    if !tun_needs_repair(wanted, runtime_enabled, device_present) {
+        return true;
+    }
+    log::warn!(
+        "TUN is enabled in config but not working (runtime enable={runtime_enabled}, device present={device_present:?}); re-applying"
+    );
+    let _ = crate::mihomo_api::patch_mihomo_config(json!({ "tun": { "enable": false } })).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut tun_on = tun;
+    if let Some(o) = tun_on.as_object_mut() {
+        o.insert("enable".into(), Value::Bool(true));
+    }
+    match crate::mihomo_api::patch_mihomo_config(json!({ "tun": tun_on })).await {
+        Ok(()) => {
+            log::info!("TUN re-applied");
+            true
+        }
+        Err(e) => {
+            log::error!("Re-apply TUN failed: {e}");
+            false
+        }
+    }
 }
 
 /// 让内核监听 `expected_port`：运行时端口不符（如被占用后为 0）就 PATCH 重绑，
@@ -1278,8 +1365,13 @@ async fn stop_core_internal(
 
 async fn stop_core_process_and_streams() {
     cancel_active_startup();
+    clear_core_ready();
     if let Some(pid) = current_child_pid() {
         send_signal(pid, Signal::Int).await;
+        // 必须等旧内核真正退出再继续：旧内核收到 SIGINT 后还要花几百毫秒拆掉自己的
+        // utun 网卡和路由。新内核若在这期间启动（同名 utun1500），会被旧内核的清理连带拆掉，
+        // 结果新内核 TUN 失效、所有走 TUN 的连接都断，只能重启 app（2026-12-04 实测）。
+        wait_process_exit(pid, OLD_CORE_EXIT_GRACE).await;
     }
     set_child_pid(None);
     // 停止事件流
@@ -1506,6 +1598,20 @@ fn append_safe_path(existing: &str, new_path: &str, is_windows: bool) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tun_repair_decision() {
+        // 配置没开：不管
+        assert!(!tun_needs_repair(false, false, Some(false)));
+        // 开着且正常
+        assert!(!tun_needs_repair(true, true, Some(true)));
+        assert!(!tun_needs_repair(true, true, None));
+        // 内核报告没开（2026-12-04 实测的状态）
+        assert!(tun_needs_repair(true, false, Some(false)));
+        assert!(tun_needs_repair(true, false, None));
+        // 内核说开着但网卡没了
+        assert!(tun_needs_repair(true, true, Some(false)));
+    }
 
     #[test]
     fn shell_quote_escapes_single_quotes() {

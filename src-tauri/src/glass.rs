@@ -18,8 +18,25 @@ pub fn apply<R: Runtime>(window: &WebviewWindow<R>) {
     }
 }
 
+/// 带圆角的玻璃（托盘弹窗用，与设计稿的 22pt 圆角一致）。
+#[cfg(target_os = "macos")]
+pub fn apply_rounded<R: Runtime>(window: &WebviewWindow<R>, radius: f64) {
+    use window_vibrancy::{LiquidGlassOptions, apply_liquid_glass};
+
+    match apply_liquid_glass(window, LiquidGlassOptions::default().radius(radius)) {
+        Ok(()) => log::info!(
+            "Liquid glass (r={radius}) applied to window {}",
+            window.label()
+        ),
+        Err(e) => log::warn!("Liquid glass unavailable: {}", e),
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 pub fn apply<R: Runtime>(_window: &WebviewWindow<R>) {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn apply_rounded<R: Runtime>(_window: &WebviewWindow<R>, _radius: f64) {}
 
 #[tauri::command]
 pub fn liquid_glass_enabled() -> bool {

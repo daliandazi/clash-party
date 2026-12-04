@@ -82,7 +82,7 @@ export function filterProxyNodes(nodes: PopoverNode[]): PopoverNode[] {
 
 /**
  * 按地区把节点分组并对组内排序：
- * - 选中节点所在地区排最前，其余保持地区传入顺序；
+ * - 选中节点所在地区排最前，其余按地区配置顺序，「其他」最后；
  * - 组内按延迟升序（超时排最后），选中节点置顶；
  * - 超时节点被隐藏并计数（选中节点例外，始终显示）。
  */
@@ -127,6 +127,15 @@ export function groupNodesByRegion(
 
   let totalDead = 0
   const groups: RegionGroup[] = []
+
+  // 地区顺序：当前节点的地区 → 按地区配置顺序 → 「其他」永远最后
+  const configOrder = new Map(regions.map((r, i) => [r.id, i]))
+  const rank = (id: string): number => {
+    if (id === selectedRegion) return -1
+    if (id === FALLBACK_REGION.id) return Number.MAX_SAFE_INTEGER
+    return configOrder.get(id) ?? Number.MAX_SAFE_INTEGER - 1
+  }
+  orderedRegionIds.sort((a, b) => rank(a) - rank(b))
 
   for (const regionId of orderedRegionIds) {
     const bucket = buckets.get(regionId)

@@ -5,13 +5,18 @@ const Sparkline: React.FC<{ history: number[] }> = ({ history }) => {
   const { d, points } = useMemo(() => {
     const H = 22
     const W = 200
-    if (history.length === 0) {
+    // 少于 2 个点画不出趋势（只会是一条平线），先不画，等有更多测速结果
+    if (history.length < 2) {
       return { d: '', points: [] as { x: number; y: number; timeout: boolean }[] }
     }
-    const max = Math.max(...history, 120) * 1.15
+    // 按数据自身范围缩放，波动才看得出来；全部超时时退回固定范围
+    const ok = history.filter((v) => v > 0)
+    const lo = ok.length ? Math.min(...ok) : 0
+    const hi = ok.length ? Math.max(...ok) : 1
+    const span = Math.max(hi - lo, 20)
     const pts = history.map((v, i) => ({
       x: (i / (history.length - 1)) * W,
-      y: v === 0 ? H - 2 : H - 2 - (v / max) * (H - 5),
+      y: v === 0 ? H - 2 : H - 3 - ((v - lo) / span) * (H - 7),
       timeout: v === 0
     }))
     const d = pts.map((p, i) => (i ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join(' ')

@@ -2,7 +2,7 @@ import React, { memo, useMemo, useState } from 'react'
 import { DEFAULT_DELAY_REGIONS } from '@renderer/utils/delay-order'
 import { qualityLabel } from '../logic/network'
 import { filterProxyNodes, groupNodesByRegion } from '../logic/groups'
-import { nodeFlag, regionFlag } from '../logic/flags'
+import { nodeDisplay, regionFlag, stripLeadingEmoji } from '../logic/flags'
 import { formatUptime } from '../logic/format'
 import TrafficText from '../components/traffic-text'
 import Sparkline from '../components/sparkline'
@@ -25,10 +25,12 @@ interface ConnectTabProps {
 const NodeRow = memo(function NodeRow({
   node,
   flag,
+  label,
   selected
 }: {
   node: PopoverNode
   flag: string
+  label: string
   selected: boolean
 }) {
   const delay = node.delay
@@ -37,7 +39,7 @@ const NodeRow = memo(function NodeRow({
   return (
     <div className={`row ${selected ? 'sel' : ''}`}>
       <span className="f">{flag}</span>
-      <span className="n">{node.name}</span>
+      <span className="n">{label}</span>
       <span className={`dot ${level}`} />
       <span className={`ms ${level}`}>{ms}</span>
       <span className="check">{selected ? <CheckIcon size={13} /> : null}</span>
@@ -94,6 +96,7 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
   )
 
   const selectedRegion = grouped.groups.find((g) => g.nodes.some((n) => n.name === selectedName))
+  const nowDisplay = nodeDisplay(selectedName, selectedRegion?.region.id)
 
   const visibleGroups =
     regionFilter === 'all'
@@ -130,10 +133,13 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
 
       <div className="now" onClick={retestCurrent}>
         <div className="now-row">
-          <span className="fl">{nodeFlag(selectedName, selectedRegion?.region.id)}</span>
+          <span className="fl">{nowDisplay.flag}</span>
           <div className="now-info">
-            <div className="now-label">节点选择 · {selectedRegion?.region.name ?? '其他'}</div>
-            <div className="now-name">{selectedName}</div>
+            <div className="now-label">
+              {stripLeadingEmoji(primary?.name ?? '节点选择')} ·{' '}
+              {selectedRegion?.region.name ?? '其他'}
+            </div>
+            <div className="now-name">{nowDisplay.label}</div>
           </div>
           <div>
             {!connected ? (
@@ -200,15 +206,19 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
                 </span>
               </div>
               <div className="list">
-                {g.nodes.map((n) => (
-                  <div key={n.name} onClick={() => handleSelect(n.name)}>
-                    <NodeRow
-                      node={n}
-                      flag={nodeFlag(n.name, g.region.id)}
-                      selected={n.name === selectedName}
-                    />
-                  </div>
-                ))}
+                {g.nodes.map((n) => {
+                  const d = nodeDisplay(n.name, g.region.id)
+                  return (
+                    <div key={n.name} onClick={() => handleSelect(n.name)}>
+                      <NodeRow
+                        node={n}
+                        flag={d.flag}
+                        label={d.label}
+                        selected={n.name === selectedName}
+                      />
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )

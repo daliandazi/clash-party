@@ -134,3 +134,23 @@ describe('primaryGroup', () => {
     expect(primaryGroup([g('X', 'URLTest')])?.name).toBe('X')
   })
 })
+
+describe('地区排序', () => {
+  const regions = [
+    { id: 'hk', name: '香港', patterns: ['香港'], enabled: true },
+    { id: 'jp', name: '日本', patterns: ['日本'], enabled: true },
+    { id: 'us', name: '美国', patterns: ['美国'], enabled: true }
+  ]
+  const n = (name: string, delay: number): PopoverNode => ({
+    name,
+    type: 'Shadowsocks',
+    delay,
+    alive: delay > 0
+  })
+
+  it('当前地区最前，其余按配置顺序，其他最后（与节点出现顺序无关）', () => {
+    const nodes = [n('E-英国1', 80), n('E-美国1', 90), n('E-香港1', 70), n('E-日本1', 60)]
+    const { groups } = groupNodesByRegion(nodes, regions, 'E-日本1')
+    expect(groups.map((g) => g.region.id)).toEqual(['jp', 'hk', 'us', 'other'])
+  })
+})

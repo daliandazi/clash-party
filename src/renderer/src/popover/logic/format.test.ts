@@ -2,18 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { formatSpeed, formatUptime } from './format'
 
 describe('formatSpeed', () => {
-  it('低于 1K 显示整数字节', () => {
-    expect(formatSpeed(0)).toBe('0')
-    expect(formatSpeed(999)).toBe('999')
+  it('低于 1K 显示整数字节并带单位', () => {
+    expect(formatSpeed(0)).toBe('0 B/s')
+    expect(formatSpeed(228)).toBe('228 B/s')
   })
-  it('K/M/G 分档', () => {
-    expect(formatSpeed(12.4 * 1024)).toBe('12.4K')
-    expect(formatSpeed(1.8 * 1024 * 1024)).toBe('1.8M')
-    expect(formatSpeed(3 * 1024 * 1024 * 1024)).toBe('3.0G')
+  it('KB/MB/GB 分档', () => {
+    expect(formatSpeed(12.4 * 1024)).toBe('12.4 KB/s')
+    expect(formatSpeed(1.8 * 1024 * 1024)).toBe('1.8 MB/s')
+    expect(formatSpeed(3 * 1024 * 1024 * 1024)).toBe('3.0 GB/s')
   })
   it('负值/非有限值钳到 0', () => {
-    expect(formatSpeed(-5)).toBe('0')
-    expect(formatSpeed(Number.NaN)).toBe('0')
+    expect(formatSpeed(-5)).toBe('0 B/s')
+    expect(formatSpeed(Number.NaN)).toBe('0 B/s')
   })
 })
 

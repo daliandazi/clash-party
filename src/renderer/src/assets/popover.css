@@ -2,7 +2,7 @@
  * 视觉完全对齐 docs/design/tray-popover-demo.html；backdrop-filter 只用于当前节点卡片和 tab 栏。 */
 
 :root {
-  --bg: rgba(246, 246, 248, 0.78);
+  --bg: rgba(246, 246, 248, 0.42);
   --surface: rgba(255, 255, 255, 0.82);
   --text: #1d1d1f;
   --text2: #6e6e73;
@@ -18,7 +18,7 @@
   color-scheme: light;
 }
 [data-theme='dark'] {
-  --bg: rgba(30, 30, 32, 0.72);
+  --bg: rgba(24, 24, 26, 0.38);
   --surface: rgba(58, 58, 62, 0.55);
   --text: #f5f5f7;
   --text2: #a1a1a6;
@@ -31,7 +31,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: rgba(30, 30, 32, 0.72);
+    --bg: rgba(24, 24, 26, 0.38);
     --surface: rgba(58, 58, 62, 0.55);
     --text: #f5f5f7;
     --text2: #a1a1a6;
@@ -80,7 +80,8 @@ body,
   position: relative;
   width: 360px;
   height: 620px;
-  border-radius: 0;
+  /* 与原生玻璃同样的 22pt 圆角；底色很淡，让系统玻璃透出桌面 */
+  border-radius: 22px;
   overflow: hidden;
   color: var(--text);
   background: var(--bg);

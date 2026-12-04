@@ -3,15 +3,16 @@
  */
 
 /** 字节/秒 → 紧凑速率文案（如 "12.4K"、"1.8M"、"0 B/s"）。 */
+/** 速率带单位，例如 228 B/s、12.4 KB/s、1.8 MB/s。 */
 export function formatSpeed(bytesPerSec: number): string {
-  if (!isFinite(bytesPerSec) || bytesPerSec < 0) return '0'
-  if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)}`
+  if (!isFinite(bytesPerSec) || bytesPerSec < 0) return '0 B/s'
+  if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)} B/s`
   const kb = bytesPerSec / 1024
-  if (kb < 1024) return trim(kb) + 'K'
+  if (kb < 1024) return trim(kb) + ' KB/s'
   const mb = kb / 1024
-  if (mb < 1024) return trim(mb) + 'M'
+  if (mb < 1024) return trim(mb) + ' MB/s'
   const gb = mb / 1024
-  return trim(gb) + 'G'
+  return trim(gb) + ' GB/s'
 }
 
 function trim(n: number): string {

@@ -3,9 +3,13 @@
 //! 现象：开着 TUN 切换 Wi-Fi / 断网重连后，内核 `auto-detect-interface` 仍绑着旧网卡，
 //! 所有出站报 `interface not found`，必须重启 app 才恢复（日志里一次连续失败 2.7 万次）。
 //!
-//! 做法：每 3 秒取一次「默认路由网卡 + 本机地址」指纹；指纹变化且稳定 3 秒后，
-//! 用内核测一次直连延迟，不通就重启内核（同一网络 60 秒内最多一次），通了就只关闭旧连接，
-//! 让应用立刻用新网络重连。只读系统状态，不改系统代理 / DNS。
+//! 做法：每 3 秒取一次「默认路由网卡 + 本机地址」指纹；指纹变化且稳定 3 秒后：
+//! 1. 先确认 TUN 还在（不在就关再开，见 `core_manager::ensure_tun_healthy`）；
+//! 2. 用内核测一次直连，不通就重启内核（60 秒内最多一次），重启后再确认一次 TUN；
+//! 3. 通了就关闭旧连接，让应用立刻用新网络重连。
+//!
+//! 另外每 30 秒巡检一次 TUN（一次本地 socket GET，开销可忽略），兜住其他原因导致的 TUN 丢失。
+//! 只读系统状态，不改系统代理 / DNS。
 
 use std::time::{Duration, Instant};
 
@@ -19,6 +23,8 @@ const RESTART_COOLDOWN: Duration = Duration::from_secs(60);
 /// 探测用的直连地址（内核 DIRECT 出站，走新网卡）。
 const PROBE_URL: &str = "https://www.gstatic.com/generate_204";
 const PROBE_TIMEOUT_MS: u64 = 4000;
+/// TUN 巡检间隔（以轮询次数计：10 × 3 秒 = 30 秒）。
+const TUN_CHECK_EVERY: u32 = 10;
 
 /// 网络指纹：默认路由网卡 + 该网卡的 IPv4 地址（排序后拼接）。没有默认路由时为空。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -152,6 +158,7 @@ async fn handle_change(app: &tauri::AppHandle, last_restart: &mut Option<Instant
     if !crate::core_manager::has_core_process() {
         return;
     }
+    crate::core_manager::ensure_tun_healthy(app).await;
     let ok = probe_direct().await;
     if should_restart(ok, *last_restart, Instant::now()) {
         log::warn!("Network changed and core cannot reach outside, restarting core");
@@ -159,6 +166,7 @@ async fn handle_change(app: &tauri::AppHandle, last_restart: &mut Option<Instant
         if let Err(e) = crate::core_manager::restart_core(app.clone(), false).await {
             log::error!("Restart core after network change failed: {e}");
         }
+        crate::core_manager::ensure_tun_healthy(app).await;
     } else if ok {
         // 内核本身没问题：关掉切网前建立的连接，应用会马上用新网络重连
         log::info!("Network changed, core reachable; closing stale connections");
@@ -171,8 +179,16 @@ pub fn start(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut current = current_fingerprint().await;
         let mut last_restart: Option<Instant> = None;
+        let mut ticks: u32 = 0;
         loop {
             tokio::time::sleep(POLL).await;
+            ticks = ticks.wrapping_add(1);
+            if ticks.is_multiple_of(TUN_CHECK_EVERY)
+                && crate::core_manager::has_core_process()
+                && crate::core_manager::core_uptime_secs().is_some_and(|s| s >= 10)
+            {
+                crate::core_manager::ensure_tun_healthy(&app).await;
+            }
             let next = current_fingerprint().await;
             if !is_meaningful_change(&current, &next) {
                 if next.is_offline() && !current.is_offline() {
