@@ -1006,23 +1006,45 @@ fn complete_core_startup(app: &tauri::AppHandle, log_level: &str) {
         if let Err(e) = verify_port_binding(&app).await {
             log::warn!("Port binding verification failed: {e}");
         }
-        // TUN 起来后再确认一次没被拆掉（见 ensure_tun_healthy）
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        ensure_tun_healthy(&app).await;
     });
 }
 
-/// TUN 是否需要修复：配置里开着，但内核报告没开，或 utun 网卡不存在。
+/// TUN 是否需要修复：配置里开着，内核报告没开，**并且** utun 网卡确实不存在。
+/// 两个条件都满足才算坏（2026-12-04 实测：只看一个条件会在 TUN 正常时误判）。
 pub fn tun_needs_repair(wanted: bool, runtime_enabled: bool, device_present: Option<bool>) -> bool {
-    wanted && (!runtime_enabled || device_present == Some(false))
+    wanted && !runtime_enabled && device_present == Some(false)
 }
 
-/// 配置开了 TUN 时，确认内核里的 TUN 真的在工作；不在就关再开一次（不重启内核）。
+/// 网卡是否存在：用 if_nametoindex 按名字查，不依赖网卡上有没有地址。
+fn interface_exists(name: &str) -> bool {
+    #[cfg(unix)]
+    {
+        let Ok(c) = std::ffi::CString::new(name) else {
+            return false;
+        };
+        // SAFETY: c 是以 NUL 结尾的有效 C 字符串，if_nametoindex 只读取它
+        unsafe { libc::if_nametoindex(c.as_ptr()) != 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = name;
+        true
+    }
+}
+
+/// 上次因 TUN 失效而重启内核的时间（防止反复重启）。
+static LAST_TUN_REPAIR: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+const TUN_REPAIR_COOLDOWN: Duration = Duration::from_secs(300);
+
+/// 配置开了 TUN 时，确认内核里的 TUN 真的在工作；坏了就重启内核（5 分钟内最多一次）。
 ///
-/// 2026-12-04 实测：网络切换后重启内核，新内核的 TUN 刚建好就被旧内核的退出清理拆掉，
-/// 之后内核报告 `tun.enable=false`、utun 网卡消失，走 TUN 的连接全断；切节点、开关系统代理
-/// 都不会重建 TUN，只能重启 app。返回 true 表示 TUN 正常（或没开）。
+/// 不用热更新 `PATCH /configs {tun}` 修：mihomo-smart 上热开 TUN 会报
+/// `missing interface address`，反而把好好的 TUN 关掉（2026-12-04 实测）。
+/// 重启内核会按完整配置重建 TUN。返回 true 表示 TUN 正常（或没开）。
 pub async fn ensure_tun_healthy(app: &tauri::AppHandle) -> bool {
+    if is_restarting() || !has_core_process() {
+        return true;
+    }
     let Ok(controlled) = crate::config::mihomo::get_controled_mihomo_config_impl(app, false).await
     else {
         return true;
@@ -1032,40 +1054,36 @@ pub async fn ensure_tun_healthy(app: &tauri::AppHandle) -> bool {
     if !wanted {
         return true;
     }
-    let runtime_enabled = crate::mihomo_api::get_mihomo_runtime_config()
-        .await
-        .ok()
-        .and_then(|c| c.get("tun")?.get("enable")?.as_bool())
+    let Ok(runtime) = crate::mihomo_api::get_mihomo_runtime_config().await else {
+        // 查不到运行时配置（内核忙 / 正在重启）不做判断
+        return true;
+    };
+    let runtime_enabled = runtime
+        .get("tun")
+        .and_then(|t| t.get("enable"))
+        .and_then(|v| v.as_bool())
         .unwrap_or(false);
     // 只对固定名字的 utun 设备做网卡检查（自动分配名字时无法判断）
     let device_present = tun
         .get("device")
         .and_then(|d| d.as_str())
         .filter(|d| d.starts_with("utun") && d.len() > 4)
-        .map(|d| {
-            if_addrs::get_if_addrs()
-                .map(|l| l.iter().any(|i| i.name == d))
-                .unwrap_or(true)
-        });
+        .map(interface_exists);
     if !tun_needs_repair(wanted, runtime_enabled, device_present) {
         return true;
     }
-    log::warn!(
-        "TUN is enabled in config but not working (runtime enable={runtime_enabled}, device present={device_present:?}); re-applying"
-    );
-    let _ = crate::mihomo_api::patch_mihomo_config(json!({ "tun": { "enable": false } })).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let mut tun_on = tun;
-    if let Some(o) = tun_on.as_object_mut() {
-        o.insert("enable".into(), Value::Bool(true));
-    }
-    match crate::mihomo_api::patch_mihomo_config(json!({ "tun": tun_on })).await {
-        Ok(()) => {
-            log::info!("TUN re-applied");
-            true
+    {
+        let mut last = LAST_TUN_REPAIR.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| t.elapsed() < TUN_REPAIR_COOLDOWN) {
+            return false;
         }
+        *last = Some(std::time::Instant::now());
+    }
+    log::warn!("TUN is enabled in config but missing in core; restarting core");
+    match restart_core(app.clone(), false).await {
+        Ok(()) => true,
         Err(e) => {
-            log::error!("Re-apply TUN failed: {e}");
+            log::error!("Restart core for TUN failed: {e}");
             false
         }
     }
@@ -1606,11 +1624,12 @@ mod tests {
         // 开着且正常
         assert!(!tun_needs_repair(true, true, Some(true)));
         assert!(!tun_needs_repair(true, true, None));
-        // 内核报告没开（2026-12-04 实测的状态）
+        // 内核报告没开且网卡不存在：才修
         assert!(tun_needs_repair(true, false, Some(false)));
-        assert!(tun_needs_repair(true, false, None));
-        // 内核说开着但网卡没了
-        assert!(tun_needs_repair(true, true, Some(false)));
+        // 只有一个条件成立不修（避免 TUN 正常时误判）
+        assert!(!tun_needs_repair(true, false, None));
+        assert!(!tun_needs_repair(true, false, Some(true)));
+        assert!(!tun_needs_repair(true, true, Some(false)));
     }
 
     #[test]
