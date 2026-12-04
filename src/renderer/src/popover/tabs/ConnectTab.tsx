@@ -7,7 +7,6 @@ import { formatUptime } from '../logic/format'
 import TrafficText from '../components/traffic-text'
 import Sparkline from '../components/sparkline'
 import { BoltIcon, CheckIcon, PowerIcon } from '../components/icons'
-import { usePopoverToast } from '../components/toast'
 import type { OutboundMode, PopoverConnection } from '../use-connection'
 import { usePopoverTun } from '../use-tun'
 import type { PopoverNode } from '../logic/groups'
@@ -69,7 +68,6 @@ const NodeRow = memo(function NodeRow({
 const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
   const [showDead, setShowDead] = useState(false)
   const { tunEnabled, busy: tunBusy, toggleTun } = usePopoverTun()
-  const showToast = usePopoverToast()
 
   const {
     connected,
@@ -133,8 +131,8 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
       : grouped.groups.filter((g) => g.region.id === activeRegion)
 
   const handleSelect = async (name: string): Promise<void> => {
+    // 不弹提示：列表里的勾和顶部当前节点卡片已经能看出切换结果
     await selectNode(name)
-    showToast(`已切换到 ${name}`)
   }
 
   return (
