@@ -22,12 +22,19 @@ import { resolveActiveProxyName } from '@renderer/utils/delay-order'
 import {
   filterRealNodes,
   orderNodesForDelayTest,
+  applyProgress,
   primaryGroup,
-  shouldAutoTest
+  prioritizeRegion,
+  progressDone,
+  shouldAutoTest,
+  startProgress
 } from './logic/groups'
-import type { PopoverGroup } from './logic/groups'
+import type { PopoverGroup, TestProgress } from './logic/groups'
 
 export type OutboundMode = 'rule' | 'global' | 'direct'
+
+const REGION_FILTER_KEY = 'popover.regionFilter'
+const EMPTY_SET: Set<string> = new Set()
 
 const MODE_LABEL: Record<OutboundMode, string> = {
   rule: '规则',
@@ -45,13 +52,21 @@ export interface PopoverConnection {
   selectedDelay: number
   selectedTesting: boolean
   delayMap: Record<string, number>
+  /** 正在测速、尚未出结果的节点。 */
+  pending: Set<string>
+  /** 本轮测速进度（未在测速时为 null）。 */
+  progress: { done: number; total: number } | null
+  /** 地区筛选（放在这里，切 tab 回来不丢）。 */
+  regionFilter: string
+  setRegionFilter: (id: string) => void
   history: number[]
   uptime: number
   switchPower: (on: boolean) => Promise<void>
   switchMode: (mode: OutboundMode) => Promise<void>
   selectNode: (name: string) => Promise<void>
   retestCurrent: () => Promise<void>
-  testAll: () => Promise<void>
+  /** 测全部节点；`priorityRegion` 给出时该地区的节点先测。 */
+  testAll: (priorityRegion?: string) => Promise<void>
 }
 
 /**
@@ -72,6 +87,23 @@ export function usePopoverConnection(): PopoverConnection {
   const [history, setHistory] = useState<number[]>([])
   const [uptime, setUptime] = useState(0)
   const [popoverVisible, setPopoverVisible] = useState(false)
+  const [testRun, setTestRun] = useState<TestProgress | null>(null)
+  // 地区筛选：放在顶层 hook 里切 tab 不丢；同时记到 localStorage，弹窗重建后也保留
+  const [regionFilter, setRegionFilterState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(REGION_FILTER_KEY) || 'all'
+    } catch {
+      return 'all'
+    }
+  })
+  const setRegionFilter = useCallback((id: string) => {
+    setRegionFilterState(id)
+    try {
+      localStorage.setItem(REGION_FILTER_KEY, id)
+    } catch {
+      /* 存不了就只在内存里保留 */
+    }
+  }, [])
   const testingAllRef = useRef(false)
   const lastAutoTestRef = useRef(0)
 
@@ -232,8 +264,15 @@ export function usePopoverConnection(): PopoverConnection {
 
   const applyDelay = useCallback((results: Record<string, number>, done?: boolean) => {
     setDelayMap((prev) => ({ ...prev, ...results }))
+    setTestRun((p) => (done ? null : applyProgress(p, Object.keys(results))))
     if (done) setSelectedTesting(false)
   }, [])
+
+  const pending = useMemo(() => testRun?.pending ?? EMPTY_SET, [testRun])
+  const progress = useMemo(
+    () => (testRun ? { done: progressDone(testRun), total: testRun.total } : null),
+    [testRun]
+  )
 
   const selectNode = useCallback(
     async (name: string) => {
@@ -272,24 +311,32 @@ export function usePopoverConnection(): PopoverConnection {
     }
   }, [primary, selectedName, applyDelay])
 
-  const testAll = useCallback(async () => {
-    if (!primary || testingAllRef.current) return
-    const ordered = orderNodesForDelayTest(realNodes, primary.now, groupNow)
-    if (ordered.length === 0) return
-    testingAllRef.current = true
-    lastAutoTestRef.current = Date.now()
-    setSelectedTesting(true)
-    // 分批进度通过 delayBatchProgress 事件增量更新（见下方事件订阅）。
-    try {
-      const results = await mihomoGroupDelayBatch(primary.name, ordered)
-      applyDelay(results, true)
-    } catch (e) {
-      setSelectedTesting(false)
-      console.error('[popover] test all failed', e)
-    } finally {
-      testingAllRef.current = false
-    }
-  }, [primary, realNodes, groupNow, applyDelay])
+  const testAll = useCallback(
+    async (priorityRegion?: string) => {
+      if (!primary || testingAllRef.current) return
+      const ordered = prioritizeRegion(
+        orderNodesForDelayTest(realNodes, primary.now, groupNow),
+        priorityRegion
+      )
+      if (ordered.length === 0) return
+      testingAllRef.current = true
+      lastAutoTestRef.current = Date.now()
+      setSelectedTesting(true)
+      setTestRun(startProgress(ordered))
+      // 分批进度通过 delayBatchProgress 事件增量更新（见下方事件订阅）。
+      try {
+        const results = await mihomoGroupDelayBatch(primary.name, ordered)
+        applyDelay(results, true)
+      } catch (e) {
+        setSelectedTesting(false)
+        setTestRun(null)
+        console.error('[popover] test all failed', e)
+      } finally {
+        testingAllRef.current = false
+      }
+    },
+    [primary, realNodes, groupNow, applyDelay]
+  )
 
   // 打开弹窗时自动测速：还没有任何可用结果（刚启动 / 内核刚重启 / 之前全超时），
   // 或距上次测速超过 AUTO_TEST_STALE_MS。不用手动点「测速」。
@@ -297,7 +344,8 @@ export function usePopoverConnection(): PopoverConnection {
     if (!popoverVisible || !primary || realNodes.length === 0) return
     const hasAlive = realNodes.some((n) => (delayMap[n.name] ?? n.delay) > 0)
     if (!shouldAutoTest(hasAlive, lastAutoTestRef.current, Date.now())) return
-    void testAll()
+    // 自动测速也优先测用户正在看的地区（地区不存在时 prioritizeRegion 不会改变顺序）
+    void testAll(regionFilter === 'all' ? undefined : regionFilter)
     // 只在弹窗打开 / 主组就绪时判断一次，测速结果更新不应再次触发
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [popoverVisible, primary?.name, realNodes.length])
@@ -326,6 +374,10 @@ export function usePopoverConnection(): PopoverConnection {
     selectedDelay,
     selectedTesting,
     delayMap,
+    pending,
+    progress,
+    regionFilter,
+    setRegionFilter,
     history,
     uptime,
     switchPower,

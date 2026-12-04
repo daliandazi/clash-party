@@ -9,6 +9,7 @@ import Sparkline from '../components/sparkline'
 import { BoltIcon, CheckIcon, PowerIcon } from '../components/icons'
 import { usePopoverToast } from '../components/toast'
 import type { OutboundMode, PopoverConnection } from '../use-connection'
+import { usePopoverTun } from '../use-tun'
 import type { PopoverNode } from '../logic/groups'
 
 const MODES: OutboundMode[] = ['rule', 'global', 'direct']
@@ -26,14 +27,30 @@ const NodeRow = memo(function NodeRow({
   node,
   flag,
   label,
-  selected
+  selected,
+  testing
 }: {
   node: PopoverNode
   flag: string
   label: string
   selected: boolean
+  /** 本轮测速中、还没出结果（显示闪烁占位，出结果后变成数字）。 */
+  testing: boolean
 }) {
   const delay = node.delay
+  if (testing) {
+    return (
+      <div className={`row ${selected ? 'sel' : ''}`}>
+        <span className="f">{flag}</span>
+        <span className="n">{label}</span>
+        <span className="dot wait" />
+        <span className="ms wait">
+          <span className="shimmer" />
+        </span>
+        <span className="check">{selected ? <CheckIcon size={13} /> : null}</span>
+      </div>
+    )
+  }
   // < 0 未测速：灰色「—」，不当成超时
   const level =
     delay < 0 ? 'wait' : delay === 0 ? 'bad' : delay < 150 ? 'good' : delay < 300 ? 'mid' : 'bad'
@@ -50,8 +67,8 @@ const NodeRow = memo(function NodeRow({
 })
 
 const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
-  const [regionFilter, setRegionFilter] = useState<string>('all')
   const [showDead, setShowDead] = useState(false)
+  const { tunEnabled, busy: tunBusy, toggleTun } = usePopoverTun()
   const showToast = usePopoverToast()
 
   const {
@@ -63,6 +80,10 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
     selectedDelay,
     selectedTesting,
     delayMap,
+    pending,
+    progress,
+    regionFilter,
+    setRegionFilter,
     history,
     uptime,
     switchPower,
@@ -101,10 +122,15 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
   const selectedRegion = grouped.groups.find((g) => g.nodes.some((n) => n.name === selectedName))
   const nowDisplay = nodeDisplay(selectedName, selectedRegion?.region.id)
 
+  // 记住的地区在当前订阅里没有节点（换了订阅等）时按「全部」显示
+  const activeRegion =
+    regionFilter !== 'all' && grouped.groups.some((g) => g.region.id === regionFilter)
+      ? regionFilter
+      : 'all'
   const visibleGroups =
-    regionFilter === 'all'
+    activeRegion === 'all'
       ? grouped.groups
-      : grouped.groups.filter((g) => g.region.id === regionFilter)
+      : grouped.groups.filter((g) => g.region.id === activeRegion)
 
   const handleSelect = async (name: string): Promise<void> => {
     await selectNode(name)
@@ -121,6 +147,15 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
         <div className="state-sub">
           {connected ? `${modeLabel}模式 · ${formatUptime(uptime)}` : '轻点以连接'}
         </div>
+        <button
+          className={`tun-pill ${tunEnabled ? 'on' : ''}`}
+          onClick={() => void toggleTun()}
+          disabled={tunBusy}
+          title="虚拟网卡（TUN）：接管所有应用的流量，包括不走系统代理的终端、游戏等"
+        >
+          <span className="tun-dot" />
+          虚拟网卡 {tunEnabled ? '已开' : '已关'}
+        </button>
         <div className="seg">
           <span
             className="thumb"
@@ -178,14 +213,29 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
 
       <div className="sec-head">
         <h2>节点</h2>
-        <button className="pill-btn" onClick={testAll}>
-          <BoltIcon />
-          测速
-        </button>
+        {progress ? (
+          <span className="pill-btn testing" aria-live="polite">
+            <span className="spin" />
+            测速 {progress.done}/{progress.total}
+          </span>
+        ) : (
+          <button
+            className="pill-btn"
+            onClick={() => void testAll(activeRegion === 'all' ? undefined : activeRegion)}
+          >
+            <BoltIcon />
+            {activeRegion === 'all' ? '测速' : '测速 · 本地区优先'}
+          </button>
+        )}
       </div>
+      {progress ? (
+        <div className="test-bar" aria-hidden>
+          <span style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
+        </div>
+      ) : null}
       <div className="chips">
         <button
-          className={`chip ${regionFilter === 'all' ? 'on' : ''}`}
+          className={`chip ${activeRegion === 'all' ? 'on' : ''}`}
           onClick={() => setRegionFilter('all')}
         >
           全部
@@ -193,7 +243,7 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
         {chips.map((c) => (
           <button
             key={c.id}
-            className={`chip ${regionFilter === c.id ? 'on' : ''}`}
+            className={`chip ${activeRegion === c.id ? 'on' : ''}`}
             onClick={() => setRegionFilter(c.id)}
           >
             {c.flag} {c.name} <b>{c.count}</b>
@@ -226,6 +276,7 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
                         flag={d.flag}
                         label={d.label}
                         selected={n.name === selectedName}
+                        testing={pending.has(n.name)}
                       />
                     </div>
                   )

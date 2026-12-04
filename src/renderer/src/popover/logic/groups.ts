@@ -5,7 +5,11 @@
  * 地区匹配复用 `delay-order.ts` 的 `DEFAULT_DELAY_REGIONS` 与 `matchDelayRegion`。
  */
 
-import { matchDelayRegion, orderProxiesForDelayTest } from '@renderer/utils/delay-order'
+import {
+  DEFAULT_DELAY_REGIONS,
+  matchDelayRegion,
+  orderProxiesForDelayTest
+} from '@renderer/utils/delay-order'
 
 /** `mihomoGroupsCompact` 里单个节点的紧凑表示。 */
 export interface PopoverNode {
@@ -177,4 +181,42 @@ export const AUTO_TEST_STALE_MS = 5 * 60 * 1000
 export function shouldAutoTest(hasAlive: boolean, lastTestAt: number, now: number): boolean {
   if (!hasAlive) return true
   return now - lastTestAt >= AUTO_TEST_STALE_MS
+}
+
+/**
+ * 测速顺序再按地区提前：`regionId` 给出时（用户正在看某个国家），该地区的节点整体排到最前，
+ * 两段内部保持原顺序（当前节点优先等规则不变）。
+ */
+export function prioritizeRegion(
+  names: string[],
+  regionId: string | undefined,
+  regions: IProxyAutoSwitchRegion[] = DEFAULT_DELAY_REGIONS
+): string[] {
+  if (!regionId || regionId === 'all') return names
+  const inRegion = (n: string): boolean => regionOf(n, regions).id === regionId
+  return [...names.filter(inRegion), ...names.filter((n) => !inRegion(n))]
+}
+
+/** 测速进度：本轮共 `total` 个，`pending` 为还没出结果的。 */
+export interface TestProgress {
+  pending: Set<string>
+  total: number
+}
+
+/** 开始一轮测速。 */
+export function startProgress(names: string[]): TestProgress {
+  return { pending: new Set(names), total: names.length }
+}
+
+/** 收到一批结果：从待测里移除；返回新对象（便于 React 更新）。 */
+export function applyProgress(p: TestProgress | null, results: string[]): TestProgress | null {
+  if (!p || results.length === 0) return p
+  const pending = new Set(p.pending)
+  for (const n of results) pending.delete(n)
+  return { pending, total: p.total }
+}
+
+/** 已完成个数。 */
+export function progressDone(p: TestProgress): number {
+  return p.total - p.pending.size
 }

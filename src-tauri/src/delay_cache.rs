@@ -3,7 +3,9 @@
 //! mihomo 只把测速历史存在内存里，内核一重启（切换内核、改需要重启的设置、自动恢复）
 //! 所有节点的 `history` / `extra` 就清空，界面上的延迟全部变回「测试」。
 //! 这里记录每个节点最近一次测速结果（按测试 URL 区分），内核返回的节点没有历史时补回去。
-//! 只保存在进程内存里，退出 app 后清空。
+//!
+//! 持久化到 `data/delay-cache.json`：启动时读回，测速后最多每 5 秒写一次（原子写），
+//! 这样重新打开 app 也能立刻看到上次的测速结果。
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -11,7 +13,7 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 
 /// 单条测速记录，与内核 `history` 元素格式一致。
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DelayEntry {
     pub time: String,
     pub delay: u64,
@@ -27,7 +29,7 @@ impl DelayEntry {
 pub const HISTORY_LIMIT: usize = 20;
 
 /// 节点名 → (测试 URL → 历史记录环形缓冲，最新在后)。
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct DelayCache {
     entries: HashMap<String, HashMap<String, VecDeque<DelayEntry>>>,
 }
@@ -132,10 +134,59 @@ impl DelayCache {
 }
 
 static CACHE: Mutex<Option<DelayCache>> = Mutex::new(None);
+/// 持久化文件路径（`init` 设置后才写盘）。
+static PERSIST_PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+/// 是否已排了一次延迟写盘。
+static SAVE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// 测速后合并写盘的间隔。
+const SAVE_DEBOUNCE: std::time::Duration = std::time::Duration::from_secs(5);
+const FILE_NAME: &str = "delay-cache.json";
 
 fn with_cache<T>(f: impl FnOnce(&mut DelayCache) -> T) -> T {
     let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     f(guard.get_or_insert_with(DelayCache::default))
+}
+
+/// 解析持久化内容；损坏时返回空缓存（只是丢了历史，不影响使用）。
+pub fn parse_persisted(bytes: &[u8]) -> DelayCache {
+    serde_json::from_slice(bytes).unwrap_or_default()
+}
+
+/// 启动时调用：读回上次的测速结果，之后的测速会写回同一文件。
+pub fn init(data_dir: &std::path::Path) {
+    let path = data_dir.join(FILE_NAME);
+    if let Ok(bytes) = std::fs::read(&path) {
+        let loaded = parse_persisted(&bytes);
+        let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(loaded);
+    }
+    *PERSIST_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+}
+
+/// 排一次延迟写盘：5 秒内多次测速只写一次。
+fn schedule_save() {
+    if SAVE_PENDING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let Some(path) = PERSIST_PATH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    else {
+        SAVE_PENDING.store(false, std::sync::atomic::Ordering::Release);
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SAVE_DEBOUNCE).await;
+        SAVE_PENDING.store(false, std::sync::atomic::Ordering::Release);
+        let bytes = with_cache(|c| serde_json::to_vec(c).unwrap_or_default());
+        if bytes.is_empty() {
+            return;
+        }
+        if let Err(e) = crate::fsutil::atomic_write_async(path, bytes).await {
+            log::warn!("Save delay cache failed: {e}");
+        }
+    });
 }
 
 /// 记录一次单节点测速结果（内核响应 `{"delay": n}`；失败/超时记 0）。
@@ -151,6 +202,7 @@ pub fn record_proxy_delay(proxy: &str, url: &str, result: &Result<Value, String>
         delay,
     };
     with_cache(|c| c.record(proxy, url, entry));
+    schedule_save();
 }
 
 /// 记录一次组测速结果（内核响应 `{"节点名": 延迟, ...}`，超时的节点不出现在结果里）。
@@ -173,6 +225,7 @@ pub fn record_group_delay(url: &str, result: &Result<Value, String>) {
             }
         }
     });
+    schedule_save();
 }
 
 /// 读一批节点的最近历史（`get_delay_history` 命令）。
@@ -209,6 +262,17 @@ mod tests {
             time: time.into(),
             delay,
         }
+    }
+
+    #[test]
+    fn persisted_cache_round_trips_and_tolerates_garbage() {
+        let mut cache = DelayCache::default();
+        cache.record("JP1", "https://a", entry("2026-12-03T10:00:00+08:00", 120));
+        let bytes = serde_json::to_vec(&cache).unwrap();
+        let loaded = parse_persisted(&bytes);
+        assert_eq!(loaded.history_of("JP1"), cache.history_of("JP1"));
+        // 文件损坏：返回空缓存而不是报错
+        assert!(parse_persisted(b"{not json").history_of("JP1").is_empty());
     }
 
     #[test]

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_DELAY_REGIONS } from '@renderer/utils/delay-order'
 import {
   AUTO_TEST_STALE_MS,
+  applyProgress,
+  progressDone,
+  startProgress,
+  prioritizeRegion,
   shouldAutoTest,
   filterRealNodes,
   filterProxyNodes,
@@ -191,5 +195,39 @@ describe('shouldAutoTest', () => {
     expect(shouldAutoTest(true, now - AUTO_TEST_STALE_MS, now)).toBe(true)
     // 本次运行还没测过（lastTestAt = 0）
     expect(shouldAutoTest(true, 0, now)).toBe(true)
+  })
+})
+
+describe('prioritizeRegion', () => {
+  it('选中地区的节点排最前，两段内保持原顺序', () => {
+    const names = ['E-日本1', 'E-香港1', 'E-美国1', 'E-美国2', 'E-日本2']
+    expect(prioritizeRegion(names, 'us')).toEqual([
+      'E-美国1',
+      'E-美国2',
+      'E-日本1',
+      'E-香港1',
+      'E-日本2'
+    ])
+  })
+  it('全部 / 未指定时不变', () => {
+    const names = ['E-日本1', 'E-美国1']
+    expect(prioritizeRegion(names, 'all')).toEqual(names)
+    expect(prioritizeRegion(names, undefined)).toEqual(names)
+  })
+})
+
+describe('测速进度', () => {
+  it('每出一个结果完成数 +1，未出结果的仍在待测里', () => {
+    let p = startProgress(['a', 'b', 'c'])
+    expect(progressDone(p)).toBe(0)
+    p = applyProgress(p, ['b']) ?? p
+    expect(progressDone(p)).toBe(1)
+    expect(p.pending.has('a')).toBe(true)
+    expect(p.pending.has('b')).toBe(false)
+    p = applyProgress(p, ['a', 'c', 'x']) ?? p
+    expect(progressDone(p)).toBe(3)
+  })
+  it('没有进行中的测速时忽略结果', () => {
+    expect(applyProgress(null, ['a'])).toBeNull()
   })
 })

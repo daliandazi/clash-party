@@ -256,6 +256,10 @@ pub fn run() {
             let app_handle = app.handle().clone();
             events::set_app_handle(&app_handle);
             paths::init_data_dir(&app_handle);
+            // 读回上次的测速结果（首次打开弹窗就能看到延迟）
+            if let Ok(dir) = paths::data_dir(&app_handle) {
+                delay_cache::init(&dir);
+            }
             // 必须在托盘等读取配置之前：Electron 版配置较新时导入
             crate::init::import_electron_config_if_newer(&app_handle);
             tray::setup_tray(&app_handle)?;

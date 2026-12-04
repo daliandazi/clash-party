@@ -157,8 +157,22 @@ async function mockInvoke<T>(command: string, args?: unknown): Promise<T> {
       return undefined as T
     case 'mihomo_groups_compact_cmd':
       return structuredClone(groups()) as T
-    case 'mihomo_group_delay_batch_cmd':
-      return {} as T
+    case 'mihomo_group_delay_batch_cmd': {
+      // 模拟逐个出结果：每 400ms 推一个节点的延迟
+      const names = ((a.names as string[]) ?? []).slice()
+      const all: Record<string, number> = {}
+      for (let i = 0; i < names.length; i++) {
+        await new Promise((r) => setTimeout(r, 400))
+        const d = nodes().find((n) => n.name === names[i])?.delay ?? 0
+        all[names[i]] = d
+        emit('delayBatchProgress', {
+          group: a.group,
+          results: { [names[i]]: d },
+          done: i === names.length - 1
+        })
+      }
+      return all as T
+    }
     case 'get_delay_history':
       return Object.fromEntries(((a.names as string[]) ?? []).map((n) => [n, historyOf(n)])) as T
     case 'core_uptime_secs_cmd':
@@ -220,6 +234,12 @@ export function setupMockBridge(): void {
         setTheme: () => Promise.resolve()
       })
     }
+  }
+  // ?clicktest：渲染后自动点一次「测速」（截测速进度用）
+  if (new URLSearchParams(window.location.search).has('clicktest')) {
+    window.setTimeout(() => {
+      document.querySelector<HTMLButtonElement>('.sec-head .pill-btn')?.click()
+    }, 600)
   }
   // 周期性模拟流量，驱动 ↑↓ 速率文本
   let up = 0
