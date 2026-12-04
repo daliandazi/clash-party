@@ -86,8 +86,10 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .resizable(false)
         .decorations(false)
         .transparent(true)
-        // 透明窗口的系统阴影按内容 alpha 计算，圆角会得到圆角阴影
-        .shadow(true)
+        // 关掉系统窗口阴影：无边框透明窗口的系统阴影按窗口矩形计算，
+        // 会在 22pt 圆角玻璃外面画出一圈方形细边（2026-12-04 截图）。
+        // 圆角玻璃自带边缘高光，层次够用。
+        .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .visible(false)

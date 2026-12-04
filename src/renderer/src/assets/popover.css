@@ -532,6 +532,16 @@ body,
   color: var(--text3);
   padding: 0 4px 8px;
 }
+.note-btn {
+  display: block;
+  width: 100%;
+  text-align: center;
+  padding: 8px 4px 12px;
+  cursor: pointer;
+}
+.note-btn:hover {
+  color: var(--accent);
+}
 
 /* 弹窗固定高度，内容区滚动，tab 悬浮在底部 */
 .scroll {

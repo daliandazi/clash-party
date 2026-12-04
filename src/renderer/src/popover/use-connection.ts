@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   on as ipcOn,
   removeListener as ipcRemoveListener,
@@ -19,7 +19,12 @@ import {
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import { resolveActiveProxyName } from '@renderer/utils/delay-order'
-import { filterRealNodes, orderNodesForDelayTest, primaryGroup } from './logic/groups'
+import {
+  filterRealNodes,
+  orderNodesForDelayTest,
+  primaryGroup,
+  shouldAutoTest
+} from './logic/groups'
 import type { PopoverGroup } from './logic/groups'
 
 export type OutboundMode = 'rule' | 'global' | 'direct'
@@ -66,6 +71,9 @@ export function usePopoverConnection(): PopoverConnection {
   const [selectedTesting, setSelectedTesting] = useState(false)
   const [history, setHistory] = useState<number[]>([])
   const [uptime, setUptime] = useState(0)
+  const [popoverVisible, setPopoverVisible] = useState(false)
+  const testingAllRef = useRef(false)
+  const lastAutoTestRef = useRef(0)
 
   const primary = useMemo(() => primaryGroup(groups), [groups])
 
@@ -123,6 +131,7 @@ export function usePopoverConnection(): PopoverConnection {
     }
     // 每次弹窗打开都刷新一次：弹窗隐藏期间内核、订阅可能已经变化
     const onVisible = (_e: unknown, visible: unknown): void => {
+      setPopoverVisible(visible !== false)
       if (visible !== false) reload()
     }
     ipcOn('groupsUpdated', reload)
@@ -264,9 +273,11 @@ export function usePopoverConnection(): PopoverConnection {
   }, [primary, selectedName, applyDelay])
 
   const testAll = useCallback(async () => {
-    if (!primary) return
+    if (!primary || testingAllRef.current) return
     const ordered = orderNodesForDelayTest(realNodes, primary.now, groupNow)
     if (ordered.length === 0) return
+    testingAllRef.current = true
+    lastAutoTestRef.current = Date.now()
     setSelectedTesting(true)
     // 分批进度通过 delayBatchProgress 事件增量更新（见下方事件订阅）。
     try {
@@ -275,8 +286,21 @@ export function usePopoverConnection(): PopoverConnection {
     } catch (e) {
       setSelectedTesting(false)
       console.error('[popover] test all failed', e)
+    } finally {
+      testingAllRef.current = false
     }
   }, [primary, realNodes, groupNow, applyDelay])
+
+  // 打开弹窗时自动测速：还没有任何可用结果（刚启动 / 内核刚重启 / 之前全超时），
+  // 或距上次测速超过 AUTO_TEST_STALE_MS。不用手动点「测速」。
+  useEffect(() => {
+    if (!popoverVisible || !primary || realNodes.length === 0) return
+    const hasAlive = realNodes.some((n) => (delayMap[n.name] ?? n.delay) > 0)
+    if (!shouldAutoTest(hasAlive, lastAutoTestRef.current, Date.now())) return
+    void testAll()
+    // 只在弹窗打开 / 主组就绪时判断一次，测速结果更新不应再次触发
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [popoverVisible, primary?.name, realNodes.length])
 
   // 订阅分批测速进度事件。
   useEffect(() => {

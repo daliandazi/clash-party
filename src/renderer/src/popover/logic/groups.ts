@@ -7,11 +7,11 @@
 
 import { matchDelayRegion, orderProxiesForDelayTest } from '@renderer/utils/delay-order'
 
-/** `mihomoGroupsCompact` 里单个节点的紧凑表示。`delay === 0` 表示超时/未测。 */
+/** `mihomoGroupsCompact` 里单个节点的紧凑表示。 */
 export interface PopoverNode {
   name: string
   type?: string
-  /** 0 表示超时或尚无结果。 */
+  /** > 0 毫秒；0 超时；< 0 未测速（内核里还没有测速记录）。 */
   delay: number
   alive?: boolean
   /** 组节点才有 now（指向它当前选中的子节点）。 */
@@ -31,16 +31,16 @@ export interface PopoverGroup {
 /** 分组结果里的单个地区分组。 */
 export interface RegionGroup {
   region: IProxyAutoSwitchRegion
-  /** 组内已排序的可见节点（超时节点被隐藏，除非是当前选中项）。 */
+  /** 组内已排序的可见节点。 */
   nodes: PopoverNode[]
-  /** 可见（可用）节点数。 */
+  /** 可用节点数（尚未测速时为节点总数）。 */
   visibleCount: number
   /** 该地区里被隐藏的超时节点数。 */
   deadCount: number
 }
 
 export interface GroupNodesResult {
-  /** 按「当前地区优先、其余按传入顺序」排序的分组，只包含有可见节点的地区。 */
+  /** 按地区配置顺序排列的分组，只包含有可见节点的地区。 */
   groups: RegionGroup[]
   /** 所有地区里被隐藏的超时节点总数。 */
   totalDead: number
@@ -81,90 +81,61 @@ export function filterProxyNodes(nodes: PopoverNode[]): PopoverNode[] {
 }
 
 /**
- * 按地区把节点分组并对组内排序：
- * - 选中节点所在地区排最前，其余按地区配置顺序，「其他」最后；
- * - 组内按延迟升序（超时排最后），选中节点置顶；
- * - 超时节点被隐藏并计数（选中节点例外，始终显示）。
+ * 按地区把节点分组并对组内排序。原则是「列表稳定、不吞节点」：
+ * - 地区按地区配置顺序，「其他」最后；不因当前选中节点改变顺序；
+ * - 组内：有延迟的按延迟升序 → 未测速的保持订阅顺序 → 超时的最后；选中节点不置顶
+ *   （只打勾，否则一点就跳到最前，看着像没切换成功）；
+ * - 只有「确实测过且超时」(delay === 0) 才隐藏，且全部节点都没有成功结果时一个都不隐藏
+ *   （那是网络 / 内核的问题，不是节点的问题）；选中节点永远显示。
+ *
+ * 延迟约定：> 0 为毫秒，0 为超时，< 0 为未测速。
  */
 export function groupNodesByRegion(
   nodes: PopoverNode[],
   regions: IProxyAutoSwitchRegion[],
-  selected: string
+  selected: string,
+  showDead = false
 ): GroupNodesResult {
-  const buckets = new Map<string, RegionGroup>()
+  const anyAlive = nodes.some((n) => n.delay > 0)
+  const isHidden = (n: PopoverNode): boolean =>
+    !showDead && anyAlive && n.delay === 0 && n.name !== selected
 
-  const regionFor = (name: string): IProxyAutoSwitchRegion => regionOf(name, regions)
-
-  // 先确定选中节点的地区，用于把该地区排到最前。
-  const selectedRegion = nodes.some((n) => n.name === selected) ? regionFor(selected).id : undefined
-
-  const orderedRegionIds: string[] = []
-  const byRegion = new Map<string, PopoverNode[]>()
+  const byRegion = new Map<string, { region: IProxyAutoSwitchRegion; all: PopoverNode[] }>()
   for (const node of nodes) {
-    const region = regionFor(node.name)
-    const arr = byRegion.get(region.id)
-    if (arr) {
-      arr.push(node)
-    } else {
-      byRegion.set(region.id, [node])
-      // 选中地区置顶；其余按首次出现顺序（保持地区列表顺序时再稳定排序）。
-      if (region.id === selectedRegion) {
-        orderedRegionIds.unshift(region.id)
-      } else {
-        orderedRegionIds.push(region.id)
-      }
-    }
-    buckets.set(
-      region.id,
-      buckets.get(region.id) ?? {
-        region: region.id === FALLBACK_REGION.id ? FALLBACK_REGION : region,
-        nodes: [],
-        visibleCount: 0,
-        deadCount: 0
-      }
-    )
+    const region = regionOf(node.name, regions)
+    const entry = byRegion.get(region.id)
+    if (entry) entry.all.push(node)
+    else byRegion.set(region.id, { region, all: [node] })
   }
 
-  let totalDead = 0
-  const groups: RegionGroup[] = []
-
-  // 地区顺序：当前节点的地区 → 按地区配置顺序 → 「其他」永远最后
   const configOrder = new Map(regions.map((r, i) => [r.id, i]))
   const rank = (id: string): number => {
-    if (id === selectedRegion) return -1
     if (id === FALLBACK_REGION.id) return Number.MAX_SAFE_INTEGER
     return configOrder.get(id) ?? Number.MAX_SAFE_INTEGER - 1
   }
-  orderedRegionIds.sort((a, b) => rank(a) - rank(b))
+  const regionIds = [...byRegion.keys()].sort((a, b) => rank(a) - rank(b))
 
-  for (const regionId of orderedRegionIds) {
-    const bucket = buckets.get(regionId)
-    const all = byRegion.get(regionId)
-    if (!bucket || !all) continue
+  // 排序键：有延迟 → 延迟值；未测速 → 排在有延迟之后；超时 → 最后。同键保持原顺序。
+  const sortKey = (n: PopoverNode): number => (n.delay > 0 ? n.delay : n.delay < 0 ? 1e9 : 2e9)
 
-    // 可见 = 有延迟结果，或是当前选中项（即使超时也保留以显示勾选态）。
-    const visible = all.filter((n) => n.delay > 0 || n.name === selected)
-    // 组内按延迟升序，超时（0）排最后。
-    visible.sort((a, b) => {
-      const da = a.delay > 0 ? a.delay : Number.MAX_SAFE_INTEGER
-      const db = b.delay > 0 ? b.delay : Number.MAX_SAFE_INTEGER
-      return da - db
-    })
-
-    // 选中节点置顶。
-    const selectedIdx = visible.findIndex((n) => n.name === selected)
-    if (selectedIdx > 0) {
-      visible.unshift(visible.splice(selectedIdx, 1)[0])
-    }
-
-    const dead = all.length - visible.length
+  let totalDead = 0
+  const groups: RegionGroup[] = []
+  for (const id of regionIds) {
+    const entry = byRegion.get(id)
+    if (!entry) continue
+    const visible = entry.all
+      .map((n, idx) => ({ n, idx }))
+      .filter(({ n }) => !isHidden(n))
+      .sort((a, b) => sortKey(a.n) - sortKey(b.n) || a.idx - b.idx)
+      .map(({ n }) => n)
+    const dead = entry.all.length - visible.length
     totalDead += dead
     if (visible.length === 0) continue
-
     groups.push({
-      region: bucket.region,
+      region: entry.region.id === FALLBACK_REGION.id ? FALLBACK_REGION : entry.region,
       nodes: visible,
-      visibleCount: visible.length,
+      // 可用数：有成功延迟的；还没测过时显示总数，避免全是 0
+      visibleCount: anyAlive ? visible.filter((n) => n.delay > 0).length : visible.length,
       deadCount: dead
     })
   }
@@ -194,4 +165,16 @@ export function orderNodesForDelayTest(
 ): string[] {
   const ordered = orderProxiesForDelayTest(nodes, groupNowName, groupNow)
   return ordered.map((n) => n.name)
+}
+
+/** 打开弹窗时自动测速的结果过期时间。 */
+export const AUTO_TEST_STALE_MS = 5 * 60 * 1000
+
+/**
+ * 打开弹窗时是否自动测速：还没有任何成功结果（刚启动、内核重启、上次全超时）就测；
+ * 否则距上次测速超过 AUTO_TEST_STALE_MS 再测，避免每次打开都跑一遍。
+ */
+export function shouldAutoTest(hasAlive: boolean, lastTestAt: number, now: number): boolean {
+  if (!hasAlive) return true
+  return now - lastTestAt >= AUTO_TEST_STALE_MS
 }

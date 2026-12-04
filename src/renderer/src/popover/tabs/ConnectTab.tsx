@@ -34,8 +34,10 @@ const NodeRow = memo(function NodeRow({
   selected: boolean
 }) {
   const delay = node.delay
-  const level = delay <= 0 ? 'bad' : delay < 150 ? 'good' : delay < 300 ? 'mid' : 'bad'
-  const ms = delay <= 0 ? '超时' : `${delay} ms`
+  // < 0 未测速：灰色「—」，不当成超时
+  const level =
+    delay < 0 ? 'wait' : delay === 0 ? 'bad' : delay < 150 ? 'good' : delay < 300 ? 'mid' : 'bad'
+  const ms = delay < 0 ? '—' : delay === 0 ? '超时' : `${delay} ms`
   return (
     <div className={`row ${selected ? 'sel' : ''}`}>
       <span className="f">{flag}</span>
@@ -49,6 +51,7 @@ const NodeRow = memo(function NodeRow({
 
 const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
   const [regionFilter, setRegionFilter] = useState<string>('all')
+  const [showDead, setShowDead] = useState(false)
   const showToast = usePopoverToast()
 
   const {
@@ -79,8 +82,8 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
   }, [primary, delayMap])
 
   const grouped = useMemo(
-    () => groupNodesByRegion(nodes, DEFAULT_DELAY_REGIONS, selectedName),
-    [nodes, selectedName]
+    () => groupNodesByRegion(nodes, DEFAULT_DELAY_REGIONS, selectedName, showDead),
+    [nodes, selectedName, showDead]
   )
 
   // 地区 chips：全部 + 有节点的地区（含可用计数）。
@@ -148,7 +151,9 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
               <div className="big-ms">
                 <span className="shimmer" />
               </div>
-            ) : selectedDelay <= 0 ? (
+            ) : selectedDelay < 0 ? (
+              <div className="big-ms">—</div>
+            ) : selectedDelay === 0 ? (
               <div className="big-ms">超时</div>
             ) : (
               <div className="big-ms">
@@ -156,7 +161,13 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
                 <small>ms</small>
               </div>
             )}
-            <div className="q">{selectedTesting ? '测速中' : qualityLabel(selectedDelay)}</div>
+            <div className="q">
+              {selectedTesting
+                ? '测速中'
+                : selectedDelay < 0
+                  ? '未测速'
+                  : qualityLabel(selectedDelay)}
+            </div>
           </div>
         </div>
         <div className="now-row2">
@@ -223,7 +234,11 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
             </div>
           )
         })}
-        {grouped.totalDead > 0 && <div className="note">{grouped.totalDead} 个超时节点已隐藏</div>}
+        {(grouped.totalDead > 0 || showDead) && (
+          <button className="note note-btn" onClick={() => setShowDead((v) => !v)}>
+            {showDead ? '收起超时节点' : `${grouped.totalDead} 个超时节点已隐藏 · 显示`}
+          </button>
+        )}
       </div>
     </>
   )

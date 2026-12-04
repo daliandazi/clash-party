@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_DELAY_REGIONS } from '@renderer/utils/delay-order'
 import {
+  AUTO_TEST_STALE_MS,
+  shouldAutoTest,
   filterRealNodes,
   filterProxyNodes,
   groupNodesByRegion,
@@ -56,7 +58,7 @@ describe('isGroupNode / filterProxyNodes', () => {
 describe('groupNodesByRegion', () => {
   const regions = DEFAULT_DELAY_REGIONS
 
-  it('按地区分组、组内按延迟升序、选中置顶、超时隐藏并计数', () => {
+  it('组内按延迟升序、超时隐藏并计数，选中节点不置顶', () => {
     const nodes = [
       node('E-香港1', 141),
       node('E-香港2', 172),
@@ -69,41 +71,65 @@ describe('groupNodesByRegion', () => {
     ]
     const { groups, totalDead } = groupNodesByRegion(nodes, regions, 'E-日本2')
 
-    // 选中 E-日本2 在「日本」地区，该地区置顶
-    expect(groups[0].region.id).toBe('jp')
-
-    const jp = groups[0]
-    // 组内：E-日本2 置顶，其余按延迟升序，超时的 S-日本6 被隐藏
-    expect(jp.nodes.map((n) => n.name)).toEqual(['E-日本2', 'E-日本1', 'S-日本5'])
+    const jp = groups.find((g) => g.region.id === 'jp')
+    if (!jp) throw new Error('jp group missing')
+    // 选中的 E-日本2 留在按延迟排序的位置，不跳到最前
+    expect(jp.nodes.map((n) => n.name)).toEqual(['E-日本1', 'E-日本2', 'S-日本5'])
     expect(jp.visibleCount).toBe(3)
     expect(jp.deadCount).toBe(1)
 
     const hk = groups.find((g) => g.region.id === 'hk')
     if (!hk) throw new Error('hk group missing')
     expect(hk.nodes.map((n) => n.name)).toEqual(['E-香港1', 'E-香港2'])
-    expect(hk.deadCount).toBe(1)
 
-    const other = groups.find((g) => g.region.id === 'other')
-    if (!other) throw new Error('other group missing')
-    expect(other.nodes.map((n) => n.name)).toEqual(['E-英国1'])
-
+    expect(groups[groups.length - 1].region.id).toBe('other')
     expect(totalDead).toBe(2)
   })
 
-  it('选中超时节点时仍显示它（置顶）', () => {
-    const nodes = [node('E-日本1', 0), node('E-日本2', 100)]
-    const { groups } = groupNodesByRegion(nodes, regions, 'E-日本1')
-    const jp = groups[0]
-    expect(jp.nodes.map((n) => n.name)).toEqual(['E-日本1', 'E-日本2'])
-    expect(jp.visibleCount).toBe(2)
-    expect(jp.deadCount).toBe(0)
+  it('切换选中节点不改变列表顺序', () => {
+    const nodes = [node('E-日本1', 86), node('E-日本2', 111), node('E-美国1', 200)]
+    const a = groupNodesByRegion(nodes, regions, 'E-日本1')
+    const b = groupNodesByRegion(nodes, regions, 'E-美国1')
+    const names = (r: typeof a): string[] => r.groups.flatMap((g) => g.nodes.map((n) => n.name))
+    expect(names(b)).toEqual(names(a))
+    expect(b.groups.map((g) => g.region.id)).toEqual(a.groups.map((g) => g.region.id))
   })
 
-  it('空分组不返回', () => {
-    const nodes = [node('E-日本1', 0)]
-    const { groups } = groupNodesByRegion(nodes, regions, 'E-香港1')
-    // 选中项不存在于节点里，日本地区只有一个超时节点 → 被隐藏，无可见分组
-    expect(groups.length).toBe(0)
+  it('选中的超时节点仍显示', () => {
+    const nodes = [node('E-日本1', 0), node('E-日本2', 100)]
+    const { groups } = groupNodesByRegion(nodes, regions, 'E-日本1')
+    expect(groups[0].nodes.map((n) => n.name)).toEqual(['E-日本2', 'E-日本1'])
+  })
+
+  it('全部超时（网络/内核问题）时一个都不隐藏', () => {
+    const nodes = [node('E-日本1', 0), node('E-日本2', 0), node('E-美国1', 0)]
+    const { groups, totalDead } = groupNodesByRegion(nodes, regions, '')
+    expect(totalDead).toBe(0)
+    expect(groups.flatMap((g) => g.nodes).length).toBe(3)
+  })
+
+  it('未测速的节点显示且排在有延迟的之后、超时之前，保持订阅顺序', () => {
+    const nodes = [
+      node('E-日本3', -1),
+      node('E-日本1', 0),
+      node('E-日本4', -1),
+      node('E-日本2', 120)
+    ]
+    const { groups } = groupNodesByRegion(nodes, regions, 'E-日本1')
+    expect(groups[0].nodes.map((n) => n.name)).toEqual(['E-日本2', 'E-日本3', 'E-日本4', 'E-日本1'])
+  })
+
+  it('展开超时节点时全部显示', () => {
+    const nodes = [node('E-日本1', 0), node('E-日本2', 100)]
+    const { groups, totalDead } = groupNodesByRegion(nodes, regions, '', true)
+    expect(totalDead).toBe(0)
+    expect(groups[0].nodes.map((n) => n.name)).toEqual(['E-日本2', 'E-日本1'])
+  })
+
+  it('还没有任何测速结果时，可用数显示节点总数', () => {
+    const nodes = [node('E-日本1', -1), node('E-日本2', -1)]
+    const { groups } = groupNodesByRegion(nodes, regions, '')
+    expect(groups[0].visibleCount).toBe(2)
   })
 })
 
@@ -148,9 +174,22 @@ describe('地区排序', () => {
     alive: delay > 0
   })
 
-  it('当前地区最前，其余按配置顺序，其他最后（与节点出现顺序无关）', () => {
+  it('地区按配置顺序，其他最后，与选中节点和出现顺序无关', () => {
     const nodes = [n('E-英国1', 80), n('E-美国1', 90), n('E-香港1', 70), n('E-日本1', 60)]
     const { groups } = groupNodesByRegion(nodes, regions, 'E-日本1')
-    expect(groups.map((g) => g.region.id)).toEqual(['jp', 'hk', 'us', 'other'])
+    expect(groups.map((g) => g.region.id)).toEqual(['hk', 'jp', 'us', 'other'])
+  })
+})
+
+describe('shouldAutoTest', () => {
+  it('没有任何可用结果时立即测速', () => {
+    expect(shouldAutoTest(false, Date.now(), Date.now())).toBe(true)
+  })
+  it('有结果时，过期才测', () => {
+    const now = 10 * AUTO_TEST_STALE_MS
+    expect(shouldAutoTest(true, now - 1000, now)).toBe(false)
+    expect(shouldAutoTest(true, now - AUTO_TEST_STALE_MS, now)).toBe(true)
+    // 本次运行还没测过（lastTestAt = 0）
+    expect(shouldAutoTest(true, 0, now)).toBe(true)
   })
 })
