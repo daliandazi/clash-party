@@ -51,6 +51,35 @@ mod yaml;
 
 use tauri::Manager;
 
+/// 启动时按配置恢复系统代理。内核起不来时不开（开了也连不上），只在配置为关闭时清理残留。
+async fn restore_sys_proxy_on_startup<R: tauri::Runtime>(app: &tauri::AppHandle<R>, core_ok: bool) {
+    let Ok(data_dir) = paths::data_dir(app) else {
+        return;
+    };
+    let enable = app_config::read_app_config(&paths::app_config_path(&data_dir))
+        .sys_proxy
+        .enable;
+    if !sys_proxy_startup_action(enable, core_ok) {
+        return;
+    }
+    let result = if enable {
+        // 与手动开启同一路径：先确认内核在 mixed-port 监听
+        sysproxy::trigger_sys_proxy_checked_inner(app, true).await
+    } else {
+        sysproxy::trigger_sys_proxy(data_dir, false, false, None).await
+    };
+    match result {
+        Ok(()) => log::info!("System proxy restored on startup (enable={enable})"),
+        Err(e) => log::warn!("Restore system proxy on startup failed: {e}"),
+    }
+    tray::refresh_tray_icon(app);
+}
+
+/// 启动时是否要调用 triggerSysProxy：配置开启且内核正常时开启；配置关闭时总是关闭一次。
+fn sys_proxy_startup_action(enable: bool, core_ok: bool) -> bool {
+    !enable || core_ok
+}
+
 pub fn run() {
     env_logger::init();
     // 必须在创建任何 reqwest Client 之前安装；重复安装返回 Err，可忽略
@@ -303,6 +332,20 @@ pub fn run() {
                 // 当前没有独立的安全校验环节；对照 TS 的 finally { completeCoreInitialization(true) }）。
                 core_manager::complete_core_initialization(true);
 
+                // 按配置恢复系统代理（对照 TS init() 的 triggerSysProxy(sysProxy.enable)）。
+                // 迁移时漏了这一步：配置里 sysProxy.enable=true、界面显示「已连接」，
+                // 但系统代理实际没开，浏览器流量不走代理（只剩 TUN，DNS 被别的软件接管时就打不开）。
+                // 关闭时也调用一次，清掉上次异常退出残留的系统代理。
+                let app_for_sysproxy = app_for_core.clone();
+                tauri::async_runtime::spawn(async move {
+                    restore_sys_proxy_on_startup(&app_for_sysproxy, can_start).await;
+                });
+                // 对照 TS 启动流程的 startMonitor()（仅 Windows 流量监控进程，其他平台为空操作）
+                let app_for_monitor = app_for_core.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = crate::system_handlers::start_monitor(&app_for_monitor).await;
+                });
+
                 if can_start {
                     // 提权重启后的 TUN 开启 / 启动时 TUN 权限校验（对照 TS 的
                     // checkAdminRestartForTun，post-core-start Promise.allSettled）。
@@ -398,5 +441,21 @@ fn show_floating_at_startup<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> boo
             app_config::read_app_config(&paths::app_config_path(&dir)).show_floating_window()
         }
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::sys_proxy_startup_action;
+
+    #[test]
+    fn restores_sys_proxy_per_config() {
+        // 配置开启 + 内核正常：开启系统代理
+        assert!(sys_proxy_startup_action(true, true));
+        // 配置开启但内核没起来：不开（开了也连不上）
+        assert!(!sys_proxy_startup_action(true, false));
+        // 配置关闭：总是关一次，清掉上次异常退出残留
+        assert!(sys_proxy_startup_action(false, true));
+        assert!(sys_proxy_startup_action(false, false));
     }
 }
