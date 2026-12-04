@@ -1223,32 +1223,33 @@ body,
   background: var(--green);
 }
 
-/* ---------- 测速进度 ---------- */
-.pill-btn.testing {
-  color: var(--text2);
-  cursor: default;
+/* ---------- 测速按钮即进度条 ---------- */
+.test-btn {
+  position: relative;
+  overflow: hidden;
   font-variant-numeric: tabular-nums;
 }
-.pill-btn .spin {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  border-top-color: var(--accent);
-  animation: popover-spin 0.8s linear infinite;
+.test-btn .label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
-.test-bar {
-  height: 2px;
-  margin: 6px 2px 0;
-  border-radius: 1px;
-  background: var(--fill);
-  overflow: hidden;
+.test-btn .fill {
+  position: absolute;
+  inset: 0;
+  width: 0;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  transition: width 0.3s ease;
 }
-.test-bar span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transition: width 0.25s ease;
+.test-btn.testing {
+  cursor: default;
+}
+.test-btn.testing .fill {
+  width: var(--p, 0%);
+}
+.test-btn:disabled {
+  opacity: 1;
 }
 .ms.wait .shimmer {
   width: 28px;

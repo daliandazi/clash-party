@@ -83,7 +83,8 @@ export function usePopoverConnection(): PopoverConnection {
   const [groups, setGroups] = useState<PopoverGroup[]>([])
   const [delayMap, setDelayMap] = useState<Record<string, number>>({})
   const [selectedName, setSelectedName] = useState('')
-  const [selectedTesting, setSelectedTesting] = useState(false)
+  // 只用于「单测当前节点」；全量测速时当前节点是否在测由 pending 推出
+  const [retesting, setRetesting] = useState(false)
   const [history, setHistory] = useState<number[]>([])
   const [uptime, setUptime] = useState(0)
   const [popoverVisible, setPopoverVisible] = useState(false)
@@ -265,10 +266,11 @@ export function usePopoverConnection(): PopoverConnection {
   const applyDelay = useCallback((results: Record<string, number>, done?: boolean) => {
     setDelayMap((prev) => ({ ...prev, ...results }))
     setTestRun((p) => (done ? null : applyProgress(p, Object.keys(results))))
-    if (done) setSelectedTesting(false)
   }, [])
 
   const pending = useMemo(() => testRun?.pending ?? EMPTY_SET, [testRun])
+  // 当前节点出结果就结束「测速中」，不等整轮测完
+  const selectedTesting = retesting || pending.has(selectedName)
   const progress = useMemo(
     () => (testRun ? { done: progressDone(testRun), total: testRun.total } : null),
     [testRun]
@@ -300,16 +302,18 @@ export function usePopoverConnection(): PopoverConnection {
   )
 
   const retestCurrent = useCallback(async () => {
-    if (!primary || !selectedName) return
-    setSelectedTesting(true)
+    if (!primary || !selectedName || pending.has(selectedName)) return
+    setRetesting(true)
     try {
       const results = await mihomoGroupDelayBatch(primary.name, [selectedName])
-      applyDelay(results, true)
+      // 单测不影响正在进行的全量测速进度，只合并结果
+      setDelayMap((prev) => ({ ...prev, ...results }))
     } catch (e) {
-      setSelectedTesting(false)
       console.error('[popover] retest failed', e)
+    } finally {
+      setRetesting(false)
     }
-  }, [primary, selectedName, applyDelay])
+  }, [primary, selectedName, pending])
 
   const testAll = useCallback(
     async (priorityRegion?: string) => {
@@ -321,14 +325,12 @@ export function usePopoverConnection(): PopoverConnection {
       if (ordered.length === 0) return
       testingAllRef.current = true
       lastAutoTestRef.current = Date.now()
-      setSelectedTesting(true)
       setTestRun(startProgress(ordered))
       // 分批进度通过 delayBatchProgress 事件增量更新（见下方事件订阅）。
       try {
         const results = await mihomoGroupDelayBatch(primary.name, ordered)
         applyDelay(results, true)
       } catch (e) {
-        setSelectedTesting(false)
         setTestRun(null)
         console.error('[popover] test all failed', e)
       } finally {

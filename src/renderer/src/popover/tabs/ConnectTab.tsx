@@ -213,26 +213,31 @@ const ConnectTab: React.FC<ConnectTabProps> = ({ conn }) => {
 
       <div className="sec-head">
         <h2>节点</h2>
-        {progress ? (
-          <span className="pill-btn testing" aria-live="polite">
-            <span className="spin" />
-            测速 {progress.done}/{progress.total}
-          </span>
-        ) : (
-          <button
-            className="pill-btn"
-            onClick={() => void testAll(activeRegion === 'all' ? undefined : activeRegion)}
-          >
+        {/* 测速按钮本身就是进度条：测速中从左往右填充，文字显示 已完成/总数 */}
+        <button
+          className={`pill-btn test-btn ${progress ? 'testing' : ''}`}
+          disabled={!!progress}
+          onClick={() => void testAll(activeRegion === 'all' ? undefined : activeRegion)}
+          aria-live="polite"
+          style={
+            progress
+              ? {
+                  ['--p' as never]: `${(progress.done / Math.max(1, progress.total)) * 100}%`
+                }
+              : undefined
+          }
+        >
+          <span className="fill" aria-hidden />
+          <span className="label">
             <BoltIcon />
-            {activeRegion === 'all' ? '测速' : '测速 · 本地区优先'}
-          </button>
-        )}
+            {progress
+              ? `测速 ${progress.done}/${progress.total}`
+              : activeRegion === 'all'
+                ? '测速'
+                : '测速 · 本地区优先'}
+          </span>
+        </button>
       </div>
-      {progress ? (
-        <div className="test-bar" aria-hidden>
-          <span style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
-        </div>
-      ) : null}
       <div className="chips">
         <button
           className={`chip ${activeRegion === 'all' ? 'on' : ''}`}
