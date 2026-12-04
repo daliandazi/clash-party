@@ -161,6 +161,29 @@ pub fn core_uptime_secs() -> Option<u64> {
     uptime_secs_since(ready_at)
 }
 
+/// 同步强杀内核（退出兜底用，不依赖异步运行时）：子进程和 pid 文件里的内核都杀掉。
+pub fn kill_core_now() {
+    #[cfg(unix)]
+    {
+        let mut pids: Vec<u32> = current_child_pid().into_iter().collect();
+        if let Some(app) = crate::events::latest_app_handle()
+            && let Ok(dir) = paths::data_dir(&app)
+            && let Ok(s) = std::fs::read_to_string(core_pid_path(&dir))
+            && let Ok(pid) = s.trim().parse::<u32>()
+            && pid > 0
+            && !pids.contains(&pid)
+        {
+            pids.push(pid);
+        }
+        for pid in pids {
+            // SAFETY: 只向内核进程 pid 发信号；进程已不存在时 kill 返回错误，无副作用
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGKILL);
+            }
+        }
+    }
+}
+
 fn current_child_pid() -> Option<u32> {
     STATE.lock().ok().and_then(|s| s.child_pid)
 }

@@ -51,6 +51,9 @@ mod yaml;
 
 use tauri::Manager;
 
+/// 退出清理的最长时间，超过就强制结束进程。
+const EXIT_WATCHDOG: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// 启动时按配置恢复系统代理。内核起不来时不开（开了也连不上），只在配置为关闭时清理残留。
 async fn restore_sys_proxy_on_startup<R: tauri::Runtime>(app: &tauri::AppHandle<R>, core_ok: bool) {
     let Ok(data_dir) = paths::data_dir(app) else {
@@ -407,6 +410,14 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // 兜底：退出清理无论卡在哪（2026-12-04 实测点退出后主线程永久阻塞），
+                // 3 秒后强制停内核并结束进程，保证「退出」一定能退出。
+                std::thread::spawn(|| {
+                    std::thread::sleep(EXIT_WATCHDOG);
+                    log::warn!("Exit cleanup did not finish in {EXIT_WATCHDOG:?}, forcing exit");
+                    crate::core_manager::kill_core_now();
+                    std::process::exit(0);
+                });
                 // Rust 自己管理内核与系统代理。退出清理：停内核（含 recoverDNS）与关系统
                 // 代理并发执行，共用单个 1200ms 预算（对照 cleanupBeforeExit 的
                 // withTimeout(Promise.allSettled(...), 1200)），避免串行叠加到 ~4.2s。
@@ -429,7 +440,14 @@ pub fn run() {
                         .await;
                     });
                 }
-                tauri::async_runtime::block_on(runtime_health::stop_runtime_diagnostics());
+                // 原来这一步没有超时，是退出卡死的位置；进程马上结束，定时器本来也会随之消失
+                tauri::async_runtime::block_on(async {
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_millis(300),
+                        runtime_health::stop_runtime_diagnostics(),
+                    )
+                    .await;
+                });
             }
         });
 }
