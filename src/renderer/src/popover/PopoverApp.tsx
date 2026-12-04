@@ -8,6 +8,8 @@ import { PopoverToastProvider } from './components/toast'
 import ConnectTab from './tabs/ConnectTab'
 import SubscriptionTab from './tabs/SubscriptionTab'
 import SettingsTab from './tabs/SettingsTab'
+import { PopoverNavProvider, usePopoverNav } from './nav'
+import SubPageHost from './pages/SubPageHost'
 
 const TONE_COLOR: Record<string, string> = {
   good: '#28c76f',
@@ -35,6 +37,7 @@ const PopoverApp: React.FC = () => {
   const { appConfig } = useAppConfig()
   const conn = usePopoverConnection()
   const [active, setActive] = useState<number>(() => readUrlParams().tab)
+  const nav = usePopoverNav()
 
   // 应用主题：跟随 appTheme 设置（system 则解析系统深浅色），同时监听系统切换。
   // ?theme=dark/light 可覆盖（用于无头截图）。
@@ -73,9 +76,24 @@ const PopoverApp: React.FC = () => {
   const tone = networkTone(conn.selectedDelay, conn.connected)
   const toneColor = TONE_COLOR[tone] ?? TONE_COLOR.off
 
-  const switchTab = useCallback((i: number) => {
-    setActive(i)
-    document.querySelector('.scroll')?.scrollTo({ top: 0 })
+  const switchTab = useCallback(
+    (i: number) => {
+      // 切 tab 时退出子页面；再点一次「设置」也回到设置首页
+      nav.pop()
+      setActive(i)
+      document.querySelector('.scroll')?.scrollTo({ top: 0 })
+    },
+    [nav]
+  )
+
+  // ?sub=logs 等直接打开子页面（无头截图用）
+  useEffect(() => {
+    const sub = new URLSearchParams(window.location.search).get('sub')
+    if (sub) {
+      setActive(2)
+      nav.push(sub as never)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const page = useMemo(() => {
@@ -94,7 +112,14 @@ const PopoverApp: React.FC = () => {
       <div className={`tone-layer tone-bad ${tone === 'bad' ? 'on' : ''}`} />
       <div className={`tone-layer tone-off ${tone === 'off' ? 'on' : ''}`} />
 
-      <div className="scroll">{page}</div>
+      {/* 子页面打开时隐藏设置首页（保留滚动位置），避免两层内容叠在透明背景上 */}
+      <div
+        className="scroll"
+        style={active === 2 && nav.page ? { visibility: 'hidden' } : undefined}
+      >
+        {page}
+      </div>
+      {active === 2 && nav.page ? <SubPageHost page={nav.page} /> : null}
 
       <nav className="tabbar">
         <span className="tab-ind" style={{ transform: `translateX(${active * 72}px)` }} />
@@ -119,7 +144,9 @@ const PopoverApp: React.FC = () => {
 export default function PopoverAppWithProviders(): React.ReactElement {
   return (
     <PopoverToastProvider>
-      <PopoverApp />
+      <PopoverNavProvider>
+        <PopoverApp />
+      </PopoverNavProvider>
     </PopoverToastProvider>
   )
 }

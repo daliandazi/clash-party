@@ -15,45 +15,8 @@ import {
 } from '@renderer/utils/ipc'
 import { invoke as ipcInvoke, send as ipcSend } from '@renderer/utils/bridge'
 import { platform } from '@renderer/utils/init'
-import { SettingsGlyph, ChevronIcon } from '../components/icons'
-
-interface CellProps {
-  glyph: string
-  color: string
-  title: string
-  value?: string
-  onClick?: () => void
-  right?: React.ReactNode
-}
-
-const Cell = memo(function Cell({ glyph, color, title, value, onClick, right }: CellProps) {
-  const chevron = right ?? (
-    <>
-      {value ? <span className="v">{value}</span> : null}
-      <ChevronIcon />
-    </>
-  )
-  return (
-    <div className="cell" onClick={onClick} role="button">
-      <SettingsGlyph name={glyph} color={color} />
-      <span className="t">{title}</span>
-      {chevron}
-    </div>
-  )
-})
-
-const Switch = memo(function Switch({ on, onToggle }: { on: boolean; onToggle: () => void }) {
-  return (
-    <button
-      className={`switch ${on ? 'on' : ''}`}
-      onClick={(e) => {
-        e.stopPropagation()
-        onToggle()
-      }}
-      aria-pressed={on}
-    />
-  )
-})
+import { Cell, Switch } from '../components/ui'
+import { usePopoverNav } from '../nav'
 
 const SettingsTab: React.FC = () => {
   const { appConfig, patchAppConfig } = useAppConfig()
@@ -113,6 +76,10 @@ const SettingsTab: React.FC = () => {
     }
   }, [tunEnabled, sysProxyEnabled, patchControledMihomoConfig])
 
+  const { push } = usePopoverNav()
+  // 弹窗内实现的子页面
+  const sub = useCallback((page: Parameters<typeof push>[0]) => () => push(page), [push])
+  // 仍在主窗口里的完整页面（编辑器 / 长表格）
   const open = useCallback((route: string) => () => void navigateMainWindow(route), [])
 
   return (
@@ -133,35 +100,47 @@ const SettingsTab: React.FC = () => {
           title="虚拟网卡（TUN）"
           right={<Switch on={tunEnabled} onToggle={toggleTun} />}
         />
-        <Cell glyph="dns" color="#30b0c7" title="DNS" value="覆写" onClick={open('/dns')} />
+        <Cell glyph="dns" color="#30b0c7" title="DNS" value="覆写" onClick={sub('dns')} />
         <Cell
           glyph="sniff"
           color="#64d2ff"
           title="嗅探"
           value={sniffEnabled ? '开启' : '关闭'}
-          onClick={open('/sniffer')}
+          onClick={sub('sniffer')}
         />
       </div>
 
       <div className="group-title">活动</div>
       <div className="card">
-        <Cell glyph="conn" color="#30d158" title="连接" onClick={open('/connections')} />
-        <Cell glyph="log" color="#8e8e93" title="日志" onClick={open('/logs')} />
-        <Cell glyph="chart" color="#ff9f0a" title="流量统计" onClick={open('/traffic')} />
+        <Cell glyph="conn" color="#30d158" title="连接" onClick={sub('connections')} />
+        <Cell glyph="log" color="#8e8e93" title="日志" onClick={sub('logs')} />
+        <Cell
+          glyph="chart"
+          color="#ff9f0a"
+          title="流量统计"
+          value="窗口"
+          onClick={open('/traffic')}
+        />
       </div>
 
       <div className="group-title">高级</div>
       <div className="card">
-        <Cell glyph="group" color="#ff375f" title="策略组" onClick={open('/proxies')} />
-        <Cell glyph="rule" color="#bf5af2" title="规则" onClick={open('/rules')} />
-        <Cell glyph="res" color="#ac8e68" title="外部资源" onClick={open('/resources')} />
-        <Cell glyph="edit" color="#ff9500" title="覆写" onClick={open('/override')} />
-        <Cell glyph="cpu" color="#636366" title="内核" onClick={open('/mihomo')} />
+        <Cell glyph="group" color="#ff375f" title="策略组" onClick={sub('proxies')} />
+        <Cell glyph="rule" color="#bf5af2" title="规则" value="窗口" onClick={open('/rules')} />
+        <Cell
+          glyph="res"
+          color="#ac8e68"
+          title="外部资源"
+          value="窗口"
+          onClick={open('/resources')}
+        />
+        <Cell glyph="edit" color="#ff9500" title="覆写" value="窗口" onClick={open('/override')} />
+        <Cell glyph="cpu" color="#636366" title="内核" onClick={sub('mihomo')} />
       </div>
 
       <div className="group-title">应用</div>
       <div className="card">
-        <Cell glyph="gear" color="#8e8e93" title="通用" onClick={open('/settings')} />
+        <Cell glyph="gear" color="#8e8e93" title="通用" onClick={sub('general')} />
       </div>
 
       <button className="quit" onClick={() => void quitApp()}>

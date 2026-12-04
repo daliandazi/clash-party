@@ -163,6 +163,12 @@ async function mockInvoke<T>(command: string, args?: unknown): Promise<T> {
       return Object.fromEntries(((a.names as string[]) ?? []).map((n) => [n, historyOf(n)])) as T
     case 'core_uptime_secs_cmd':
       return 8008 as T
+    case 'get_version':
+      return '2.0.2' as T
+    case 'mihomo_version_cmd':
+      return { version: 'v1.19.15 smart', meta: true } as T
+    case 'check_auto_run_cmd':
+      return true as T
     case 'set_stream_subscription':
       return undefined as T
     case 'trigger_sys_proxy_checked':
@@ -218,6 +224,37 @@ export function setupMockBridge(): void {
   // 周期性模拟流量，驱动 ↑↓ 速率文本
   let up = 0
   let down = 0
+  // 连接 / 日志流（子页面截图用）
+  let tick = 0
+  const hosts = ['www.google.com', 'api.github.com', 'chatgpt.com', 'slack.com', 'cn.bing.com']
+  window.setInterval(() => {
+    tick++
+    emit('mihomoConnections', {
+      downloadTotal: 0,
+      uploadTotal: 0,
+      memory: 0,
+      connections: hosts.map((host, i) => ({
+        id: `c${i}`,
+        start: new Date(now - i * 60000).toISOString(),
+        upload: tick * 1000 * (i + 1),
+        download: tick * 8000 * (i + 1),
+        chains: [i === 4 ? 'DIRECT' : 'E-日本1', '节点选择'],
+        rule: i === 4 ? 'GeoIP' : 'Match',
+        rulePayload: i === 4 ? 'cn' : '',
+        metadata: {
+          host,
+          destinationIP: '1.2.3.4',
+          destinationPort: '443',
+          process: ['Google Chrome', 'Code', 'ChatGPT', 'Slack', 'Edge'][i]
+        }
+      }))
+    })
+    emit('mihomoLogs', {
+      type: tick % 7 === 0 ? 'warning' : 'info',
+      payload: `[TCP] 127.0.0.1:${50000 + tick} --> ${hosts[tick % hosts.length]}:443 match Match using 节点选择[E-日本1]`,
+      time: new Date().toISOString()
+    })
+  }, 300)
   window.setInterval(() => {
     up += Math.round((Math.random() - 0.5) * 4096)
     down += Math.round((Math.random() - 0.5) * 8192)
