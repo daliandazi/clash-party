@@ -372,7 +372,7 @@ async fn wait_process_exit(pid: u32, grace: Duration) {
 async fn process_alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
-        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+        crate::core_process::pid_exists(pid)
     }
     #[cfg(windows)]
     {
@@ -649,7 +649,14 @@ async fn prepare_core(
         check_profile_config(&data_dir, &config_path, &core, &age_secret_key).await?;
     }
 
+    // 每次启动内核换新的 socket 文件名（见 core_process::next_ipc_generation）
+    let previous_ipc = crate::core_process::get_mihomo_ipc_path();
+    crate::core_process::next_ipc_generation();
     let ipc_path = crate::core_process::get_mihomo_ipc_path();
+    if previous_ipc != ipc_path {
+        // 旧文件能删就删（root 拥有的删不掉，留在 /tmp 不影响，重启电脑会清空）
+        let _ = std::fs::remove_file(&previous_ipc);
+    }
     log::info!("Using IPC path: {ipc_path}");
 
     if cfg!(target_os = "windows") {
@@ -923,8 +930,10 @@ enum StdoutSignalKind {
 }
 
 fn classify_stdout_line(line: &str, mode: StartupMode) -> StdoutSignalKind {
-    // TUN 权限错误
-    if line.contains("configure tun interface: operation not permitted") {
+    // TUN 权限错误：不同内核版本大小写不同（`Connect: operation not permitted` /
+    // `operation not permitted`），统一转小写匹配
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("configure tun interface") && lower.contains("operation not permitted") {
         return StdoutSignalKind::TunPermissionDenied;
     }
 
@@ -1639,6 +1648,20 @@ fn append_safe_path(existing: &str, new_path: &str, is_windows: bool) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_tun_permission_error_in_any_case() {
+        for line in [
+            "level=error msg=\"Start TUN listening error: configure tun interface: operation not permitted\"",
+            "level=error msg=\"Start TUN listening error: configure tun interface: Connect: operation not permitted\"",
+        ] {
+            assert_eq!(
+                classify_stdout_line(line, StartupMode::Log),
+                StdoutSignalKind::TunPermissionDenied,
+                "{line}"
+            );
+        }
+    }
 
     #[test]
     fn tun_repair_decision() {

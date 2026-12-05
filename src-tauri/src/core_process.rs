@@ -29,7 +29,44 @@ pub fn get_mihomo_ipc_path() -> String {
         let uid = unsafe { libc::getuid() };
         #[cfg(not(unix))]
         let uid = 0u32;
-        format!("/tmp/mihomo-party-{uid}-{pid}.sock")
+        crate::core_process::unix_ipc_path(uid, pid)
+    }
+}
+
+/// 进程是否存在。`kill(pid, 0)` 对 root 进程返回 EPERM（没有权限发信号，但进程在），
+/// 必须当作「存在」：TUN 用的 setuid 内核以 root 运行，之前把 EPERM 当成已退出，
+/// 重启时不等旧内核退出就启动新内核，端口和 socket 都被占用，切换 / 重启内核全部失败。
+pub fn pid_exists(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        // SAFETY: 信号 0 不发送任何信号，只检查进程
+        let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
+/// 内核 socket 的「代次」：每次启动内核前加 1，socket 文件名随之变化。
+///
+/// 原因：TUN 需要 setuid root 的内核，它创建的 socket 文件属主是 root，
+/// 普通权限的 app 删不掉；下一次启动内核再用同一个文件名就 `bind: address already in use`，
+/// 切换内核、重启内核全部失败（2026-12-05 实测）。换新文件名就不会冲突。
+static IPC_GENERATION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// 换一个新的 socket 文件名（启动内核前调用）。
+pub fn next_ipc_generation() {
+    IPC_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Unix socket 路径：`/tmp/mihomo-party-{uid}-{pid}.sock`，第 2 代起追加 `-{代次}`。
+pub fn unix_ipc_path(uid: u32, pid: u32) -> String {
+    match IPC_GENERATION.load(std::sync::atomic::Ordering::SeqCst) {
+        0 | 1 => format!("/tmp/mihomo-party-{uid}-{pid}.sock"),
+        g => format!("/tmp/mihomo-party-{uid}-{pid}-{g}.sock"),
     }
 }
 
@@ -247,8 +284,7 @@ pub async fn verify_process_owner(pid: u32, expected_names: &[&str]) -> bool {
 async fn process_alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
-        let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
-        rc == 0
+        pid_exists(pid)
     }
     #[cfg(windows)]
     {
@@ -322,6 +358,26 @@ mod tests {
         assert_eq!(normalize_process_name("Mihomo.exe"), "mihomo");
         assert_eq!(normalize_process_name("mihomo-alpha"), "mihomo-alpha");
         assert_eq!(normalize_process_name(" mihomo "), "mihomo");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pid_exists_counts_root_processes() {
+        // launchd（pid 1）属于 root：普通用户 kill(1, 0) 得 EPERM，但它当然存在
+        assert!(pid_exists(1));
+        assert!(pid_exists(std::process::id()));
+        assert!(!pid_exists(999_999));
+    }
+
+    #[test]
+    fn ipc_path_changes_per_generation() {
+        let before = unix_ipc_path(501, 42);
+        next_ipc_generation();
+        next_ipc_generation();
+        let after = unix_ipc_path(501, 42);
+        assert_ne!(before, after);
+        assert!(after.starts_with("/tmp/mihomo-party-501-42-"), "{after}");
+        assert!(after.ends_with(".sock"), "{after}");
     }
 
     #[test]

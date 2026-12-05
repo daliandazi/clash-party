@@ -131,7 +131,7 @@ pub fn get_mihomo_ipc_path() -> String {
         format!(r"\\.\pipe\MihomoParty\{prefix}-{session_id}-{pid}")
     } else {
         let uid = unsafe { libc::getuid() };
-        format!("/tmp/mihomo-party-{uid}-{pid}.sock")
+        crate::core_process::unix_ipc_path(uid, pid)
     }
 }
 
@@ -2032,6 +2032,52 @@ mod real_core_tests {
             .take()
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .expect("stream 里没有 text 帧")
+    }
+
+    /// 复现 2026-12-05：上一代内核留下的 socket 文件删不掉（root 拥有）时，
+    /// 新内核用同一路径会 `bind: address already in use`；换成新一代路径就能正常启动。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn real_core_starts_when_previous_socket_is_left_behind() {
+        let mihomo = sidecar_mihomo();
+        if !mihomo.exists() {
+            eprintln!("[integ] 跳过：找不到 {}", mihomo.display());
+            return;
+        }
+        let dir = tempfile::tempdir().expect("create tempdir");
+        let start = |sock: &std::path::Path| {
+            Command::new(&mihomo)
+                .arg("-d")
+                .arg(dir.path())
+                .arg("-ext-ctl-unix")
+                .arg(sock)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("spawn mihomo")
+        };
+        tokio::fs::write(
+            dir.path().join("config.yaml"),
+            "mixed-port: 0\nrules:\n  - MATCH,DIRECT\n",
+        )
+        .await
+        .expect("write config");
+
+        // 第 1 代：正常启动后被强杀，socket 文件留在原地（模拟删不掉的残留）
+        let gen1 = dir.path().join("party-1.sock");
+        let mut first = start(&gen1);
+        assert!(wait_for_socket(&gen1).await, "第 1 代内核未就绪");
+        let _ = first.kill();
+        let _ = first.wait();
+        assert!(gen1.exists(), "残留 socket 应该还在");
+
+        // 第 2 代用新路径：必须能起来
+        let gen2 = dir.path().join("party-2.sock");
+        let second = start(&gen2);
+        let _guard = CoreGuard(Some(second));
+        assert!(
+            wait_for_socket(&gen2).await,
+            "换新路径后内核应能启动（旧 socket 残留不应影响）"
+        );
     }
 
     /// 两个真实内核测试共用全局 TEST_IPC_PATH，必须串行。
