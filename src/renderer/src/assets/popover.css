@@ -15,9 +15,13 @@
   --fill: rgba(118, 118, 128, 0.1);
   --row-hover: rgba(0, 0, 0, 0.04);
   --tone: #28c76f;
+  --edge-outer: rgba(0, 0, 0, 0.16);
+  --edge-inner: rgba(255, 255, 255, 0.5);
   color-scheme: light;
 }
 [data-theme='dark'] {
+  --edge-outer: rgba(0, 0, 0, 0.55);
+  --edge-inner: rgba(255, 255, 255, 0.14);
   --bg: rgba(24, 24, 26, 0.38);
   --surface: rgba(58, 58, 62, 0.55);
   --text: #f5f5f7;
@@ -31,6 +35,8 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
+    --edge-outer: rgba(0, 0, 0, 0.55);
+    --edge-inner: rgba(255, 255, 255, 0.14);
     --bg: rgba(24, 24, 26, 0.38);
     --surface: rgba(58, 58, 62, 0.55);
     --text: #f5f5f7;
@@ -85,6 +91,21 @@ body,
   overflow: hidden;
   color: var(--text);
   background: var(--bg);
+}
+
+/* 原生弹窗的边框：外圈深色细线划出轮廓，内圈半透明白线是玻璃边缘高光。
+ * 放在最上层、不接收点击；外侧阴影由系统画（popover.rs shadow(true)）。 */
+.popover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 100;
+  /* 前面的阴影画在上层：最外 0.5px 深色，往里 0.5px 高光 */
+  box-shadow:
+    inset 0 0 0 0.5px var(--edge-outer),
+    inset 0 0 0 1px var(--edge-inner);
 }
 
 /* 网络状况氛围色：两层交叉淡入，比 @property 动画更省 */
