@@ -740,7 +740,6 @@ dependencies = [
  "keyring",
  "libc",
  "log 0.4.34",
- "objc2-app-kit",
  "plist",
  "regex 1.13.1",
  "reqwest",

@@ -86,10 +86,10 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .resizable(false)
         .decorations(false)
         .transparent(true)
-        // 打开系统阴影，像原生菜单栏弹窗一样有外轮廓。
-        // 透明窗口的阴影形状取自已绘制的像素；内容未绘制时算出来的是方形，
-        // 所以每次显示后都要 refresh_shadow 让系统按圆角玻璃重算（见 show_at）。
-        .shadow(true)
+        // 关掉系统窗口阴影：系统给无边框窗口画的阴影和描边按窗口矩形走，
+        // 会在 22pt 圆角外面套一个方框（2026-12-04、12-07 截图，invalidateShadow 也改不了）。
+        // 圆角边框改由 popover.css 的 .popover::after 画。
+        .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .visible(false)
@@ -151,38 +151,9 @@ pub fn show_at<R: Runtime>(app: &AppHandle<R>, icon: PxRect) {
     }
     let _ = w.show();
     let _ = w.set_focus();
-    refresh_shadow(&w);
     let _ = app.emit_to(POPOVER, "popoverVisibility", true);
     crate::events::set_window_visible(POPOVER, true);
 }
-
-/// 让系统按当前已绘制的内容（22pt 圆角玻璃）重算窗口阴影。
-/// 显示时立即算一次；WebView 可能还没合成完，120ms 后再补一次。
-#[cfg(target_os = "macos")]
-fn refresh_shadow<R: Runtime>(w: &tauri::WebviewWindow<R>) {
-    fn invalidate<R: Runtime>(w: &tauri::WebviewWindow<R>) {
-        let target = w.clone();
-        // NSWindow 只能在主线程操作
-        let _ = w.run_on_main_thread(move || {
-            if let Ok(ptr) = target.ns_window()
-                && !ptr.is_null()
-            {
-                // SAFETY: ns_window 返回本窗口存活中的 NSWindow 指针，且当前在主线程
-                let ns_window: &objc2_app_kit::NSWindow = unsafe { &*ptr.cast() };
-                ns_window.invalidateShadow();
-            }
-        });
-    }
-    invalidate(w);
-    let later = w.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(120));
-        invalidate(&later);
-    });
-}
-
-#[cfg(not(target_os = "macos"))]
-fn refresh_shadow<R: Runtime>(_w: &tauri::WebviewWindow<R>) {}
 
 /// 托盘点击：可见则收起，否则（排除刚失焦收起的情况）打开。
 pub fn toggle<R: Runtime>(app: &AppHandle<R>, icon: PxRect) {
