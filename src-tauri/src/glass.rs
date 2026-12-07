@@ -30,6 +30,37 @@ pub fn apply_rounded<R: Runtime>(window: &WebviewWindow<R>, radius: f64) {
         ),
         Err(e) => log::warn!("Liquid glass unavailable: {}", e),
     }
+    clip_corners(window, radius);
+}
+
+/// 把窗口内容视图和它的父视图（窗口边框视图）都裁成圆角。
+/// 玻璃只给自身设了圆角，WebView 和窗口边框视图仍是矩形，会在圆角外露出方框（2026-12-07 截图）。
+/// 必须在主线程调用（与 apply_liquid_glass 相同）。
+#[cfg(target_os = "macos")]
+fn clip_corners<R: Runtime>(window: &WebviewWindow<R>, radius: f64) {
+    use objc2_app_kit::NSView;
+
+    fn round(view: &NSView, radius: f64) {
+        view.setWantsLayer(true);
+        if let Some(layer) = view.layer() {
+            layer.setCornerRadius(radius);
+            layer.setMasksToBounds(true);
+        }
+    }
+
+    let Ok(ptr) = window.ns_view() else {
+        return;
+    };
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: ns_view 返回本窗口存活中的内容视图指针，调用方在主线程
+    let content: &NSView = unsafe { &*ptr.cast() };
+    round(content, radius);
+    // SAFETY: superview 只读取视图层级，主线程调用
+    if let Some(frame) = unsafe { content.superview() } {
+        round(&frame, radius);
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
