@@ -4,14 +4,12 @@ import { useProfileConfig } from '@renderer/hooks/use-profile-config'
 import {
   checkAutoRun,
   checkUpdate,
-  closeTrayIcon,
   disableAutoRun,
   enableAutoRun,
   getVersion,
   patchAppConfig as patchAppConfigIpc,
   quitWithoutCore,
   resetAppConfig,
-  showTrayIcon,
   startMonitor,
   updateTrayIcon
 } from '@renderer/utils/ipc'
@@ -34,11 +32,6 @@ const THEME_OPTIONS: { value: AppTheme; label: string }[] = [
 const AUTO_QUIT_MODES: { value: 'core' | 'tray'; label: string }[] = [
   { value: 'core', label: '仅保留内核' },
   { value: 'tray', label: '仅关闭渲染进程' }
-]
-
-const TRAY_PROXY_STYLES: { value: 'default' | 'submenu'; label: string }[] = [
-  { value: 'default', label: '默认' },
-  { value: 'submenu', label: '子菜单' }
 ]
 
 const GITHUB_PROXY_BUILTINS = [
@@ -215,11 +208,7 @@ const GeneralPage: React.FC = () => {
   const autoQuitWithoutCoreDelay = appConfig?.autoQuitWithoutCoreDelay ?? 60
 
   // 托盘
-  const swapTrayClick = appConfig?.swapTrayClick ?? false
   const showTraffic = appConfig?.showTraffic ?? false
-  const proxyInTray = appConfig?.proxyInTray ?? true
-  const showCurrentProxyInTray = appConfig?.showCurrentProxyInTray ?? false
-  const trayProxyGroupStyle = appConfig?.trayProxyGroupStyle ?? 'default'
 
   // 应用日志
   const disableAppLog = appConfig?.disableAppLog ?? false
@@ -355,21 +344,6 @@ const GeneralPage: React.FC = () => {
     [patchAppConfig]
   )
 
-  const toggleSwapTrayClick = useCallback(async () => {
-    try {
-      await patchAppConfigIpc({ swapTrayClick: !swapTrayClick })
-      // 与旧设置页一致：重建托盘让左右键行为立即生效
-      await closeTrayIcon()
-      setTimeout(() => {
-        void showTrayIcon()
-      }, 100)
-    } catch (e) {
-      showToast('设置失败：' + String(e))
-    } finally {
-      mutateAppConfig()
-    }
-  }, [mutateAppConfig, showToast, swapTrayClick])
-
   const toggleShowTraffic = useCallback(async () => {
     try {
       await patchAppConfigIpc({ showTraffic: !showTraffic })
@@ -380,21 +354,6 @@ const GeneralPage: React.FC = () => {
       mutateAppConfig()
     }
   }, [mutateAppConfig, showToast, showTraffic])
-
-  const toggleProxyInTray = useCallback(() => {
-    void patchAppConfig({ proxyInTray: !proxyInTray })
-  }, [patchAppConfig, proxyInTray])
-
-  const toggleShowCurrentProxyInTray = useCallback(() => {
-    void patchAppConfig({ showCurrentProxyInTray: !showCurrentProxyInTray })
-  }, [patchAppConfig, showCurrentProxyInTray])
-
-  const changeTrayProxyGroupStyle = useCallback(
-    (style: 'default' | 'submenu') => {
-      void patchAppConfig({ trayProxyGroupStyle: style })
-    },
-    [patchAppConfig]
-  )
 
   const toggleDisableAppLog = useCallback(() => {
     void patchAppConfig({ disableAppLog: !disableAppLog })
@@ -584,45 +543,11 @@ const GeneralPage: React.FC = () => {
         )}
       </Group>
 
-      <Group title="托盘">
-        {/* 不提供「隐藏托盘」：托盘图标是打开弹窗的唯一入口 */}
-        <Cell
-          title="交换托盘左右键功能"
-          right={<Switch on={swapTrayClick} onToggle={toggleSwapTrayClick} />}
-        />
-        {platform !== 'linux' && (
-          <>
-            <Cell
-              title="在托盘显示代理组"
-              right={<Switch on={proxyInTray} onToggle={toggleProxyInTray} />}
-            />
-            {proxyInTray && (
-              <>
-                <Cell
-                  title="在托盘显示当前节点"
-                  right={
-                    <Switch on={showCurrentProxyInTray} onToggle={toggleShowCurrentProxyInTray} />
-                  }
-                />
-                <Cell
-                  title="代理组样式"
-                  right={
-                    <Segmented
-                      value={trayProxyGroupStyle}
-                      options={TRAY_PROXY_STYLES}
-                      onChange={changeTrayProxyGroupStyle}
-                    />
-                  }
-                />
-              </>
-            )}
-            <Cell
-              title={platform === 'darwin' ? '菜单栏显示网速' : '任务栏显示网速'}
-              right={<Switch on={showTraffic} onToggle={toggleShowTraffic} />}
-            />
-          </>
-        )}
-      </Group>
+      {platform !== 'linux' && (
+        <Group title={platform === 'darwin' ? '菜单栏' : '任务栏'}>
+          <Cell title="显示网速" right={<Switch on={showTraffic} onToggle={toggleShowTraffic} />} />
+        </Group>
+      )}
 
       <Group title="连接">
         <Cell

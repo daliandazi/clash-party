@@ -175,7 +175,6 @@ async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
                     let _ = app.notification().builder().title(e).show();
                 }
             }
-            tray::rebuild_tray_menu(app);
             tray::refresh_tray_icon(app);
         }
         "triggerTunShortcut" => {
@@ -206,7 +205,6 @@ async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
                 // 与 shortcut.ts 一致：主窗口发 controledMihomoConfigUpdated，悬浮窗发 appConfigUpdated。
                 events::notify(app, "controledMihomoConfigUpdated");
             }
-            tray::rebuild_tray_menu(app);
             tray::refresh_tray_icon(app);
         }
         "ruleModeShortcut" | "globalModeShortcut" | "directModeShortcut" => {
@@ -229,7 +227,6 @@ async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
                 },
             );
             events::notify(app, "controledMihomoConfigUpdated");
-            tray::rebuild_tray_menu(app);
             tray::refresh_tray_icon(app);
         }
         "quitWithoutCoreShortcut" => {

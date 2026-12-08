@@ -1,7 +1,6 @@
 import React, { useCallback, useState } from 'react'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { patchAppConfig as patchAppConfigIpc, registerShortcut } from '@renderer/utils/ipc'
-import { send as ipcSend } from '@renderer/utils/bridge'
 import { platform } from '@renderer/utils/init'
 import { usePopoverToast } from '../components/toast'
 import { Cell, Group } from '../components/ui'
@@ -135,7 +134,6 @@ const ShortcutsPage: React.FC = () => {
           return
         }
         await patchAppConfigIpc({ [action]: next })
-        ipcSend('updateTrayMenu')
         showToast('已保存')
       } catch (e) {
         showToast('快捷键注册失败：' + String(e))
@@ -153,7 +151,6 @@ const ShortcutsPage: React.FC = () => {
       try {
         await registerShortcut(oldShortcut, '', action)
         await patchAppConfigIpc({ [action]: '' })
-        ipcSend('updateTrayMenu')
         showToast('已清除')
       } catch (e) {
         showToast('清除失败：' + String(e))

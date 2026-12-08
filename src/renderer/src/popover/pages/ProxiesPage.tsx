@@ -10,11 +10,7 @@ import {
   mihomoGroupDelayBatch,
   mihomoGroupsCompact
 } from '@renderer/utils/ipc'
-import {
-  on as ipcOn,
-  removeListener as ipcRemoveListener,
-  send as ipcSend
-} from '@renderer/utils/bridge'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '@renderer/utils/bridge'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { SubPage } from '../nav'
 import { Cell, Empty } from '../components/ui'
@@ -187,7 +183,6 @@ const ProxiesPage: React.FC = () => {
         // 与节点页一致：切换后按设置关闭旧连接，并同步托盘菜单
         if (autoCloseConnection) await mihomoCloseAllConnections()
         await loadGroups()
-        ipcSend('updateTrayMenu')
       } catch (e) {
         console.error('[popover] change proxy failed', e)
       }

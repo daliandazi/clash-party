@@ -90,18 +90,6 @@ class TauriBridge {
       })
       return
     }
-    if (channel === 'updateTrayMenu') {
-      invoke('update_tray_menu', {}).catch((err) => {
-        console.error(`[bridge] update_tray_menu failed: ${err}`)
-      })
-      return
-    }
-    if (channel === 'updateFloatingWindow') {
-      invoke('update_floating_window', {}).catch((err) => {
-        console.error(`[bridge] update_floating_window failed: ${err}`)
-      })
-      return
-    }
     // rendererFirstContentReady：渲染层首屏就绪信号，Tauri 用 lib.rs 里的 6s 兜底显示窗口，
     // 无需额外处理。
     if (channel === 'rendererFirstContentReady') {

@@ -201,7 +201,6 @@ const BackupPage: React.FC = () => {
       if (success) {
         // 照旧代码：导入后广播配置更新并重启内核，让新配置立即生效
         ipcSend('updateAppConfig')
-        ipcSend('updateTrayMenu')
         ipcSend('appConfigUpdated')
         ipcSend('controledMihomoConfigUpdated')
         ipcSend('profileConfigUpdated')

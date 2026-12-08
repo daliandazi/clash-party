@@ -74,7 +74,8 @@ export const DEFAULT_MIHOMO_DNS_CONFIG: IMihomoDNSConfig = {
   'use-hosts': false,
   'use-system-hosts': false,
   'respect-rules': false,
-  'default-nameserver': ['tls://223.5.5.5'],
+  // 引导 DNS 只用来解析 DoH 服务器域名；用明文 UDP，853 端口（DoT）常被运营商 / 公司网络封
+  'default-nameserver': ['223.5.5.5', '119.29.29.29'],
   nameserver: ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
   'proxy-server-nameserver': ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
   'direct-nameserver': [],

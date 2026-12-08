@@ -1,21 +1,16 @@
-//! 托盘、菜单与图标的迁移（阶段 3a）。
+//! 托盘图标：状态图标、tooltip、点击打开弹窗。
 //!
-//! 菜单结构与 `src/main/resolve/tray.ts` 的 `buildContextMenu` 一致。菜单动作直接调 Rust
-//! 实现（配置/内核/权限），只读字段直接读 `config.yaml` / `mihomo.yaml` / `profile.yaml`。
+//! 没有右键菜单，所有操作都在弹窗里；只读字段直接读 `config.yaml` / `mihomo.yaml`。
 
 use std::path::Path;
 
 use base64::Engine as _;
-use serde_json::{Value, json};
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_notification::NotificationExt;
-use tauri_plugin_opener::OpenerExt;
 
 use crate::app_config::{self, AppConfig, TrayIconStatus};
-use crate::{events, i18n, paths};
+use crate::{i18n, paths};
 
 const TRAY_ID: &str = "main-tray";
 
@@ -91,57 +86,6 @@ pub fn env_text(env_type: &str, proxy_url: &str) -> String {
         ),
         _ => String::new(),
     }
-}
-
-/// 代理组子菜单内节点的标签：`名称   (123ms)` / `名称   (Timeout)` / `名称`.
-pub fn proxy_node_label(name: &str, delay: i64) -> String {
-    let suffix = if delay == -1 {
-        String::new()
-    } else if delay == 0 {
-        "   (Timeout)".to_string()
-    } else {
-        format!("   ({delay}ms)")
-    };
-    format!("{name}{suffix}")
-}
-
-/// 代理组顶级标签：`showCurrentProxyInTray` 时显示 `名称 | 当前节点`。
-pub fn group_label(name: &str, now: &str, show_current: bool) -> String {
-    if show_current {
-        format!("{name} | {now}")
-    } else {
-        name.to_string()
-    }
-}
-
-// 代理组/节点名来自订阅，可能含任意字符，也可能与固定菜单 id（如 `quit`）同名，
-// 所以用前缀 + JSON 编码，保证可逆且不冲突。
-fn delay_test_id(group: &str) -> String {
-    format!("delay:{}", json!(group))
-}
-
-fn parse_delay_test_id(id: &str) -> Option<String> {
-    serde_json::from_str(id.strip_prefix("delay:")?).ok()
-}
-
-fn proxy_item_id(group: &str, proxy: &str) -> String {
-    format!("proxy:{}", json!([group, proxy]))
-}
-
-fn parse_proxy_item_id(id: &str) -> Option<(String, String)> {
-    let (group, proxy): (String, String) = serde_json::from_str(id.strip_prefix("proxy:")?).ok()?;
-    Some((group, proxy))
-}
-
-/// 从 proxy 对象的 history 取最后一个 delay（与 tray.ts 一致：无 history 视为 -1）。
-pub fn last_delay(proxy: &Value) -> i64 {
-    proxy
-        .get("history")
-        .and_then(|h| h.as_array())
-        .and_then(|arr| arr.last())
-        .and_then(|last| last.get("delay"))
-        .and_then(|d| d.as_i64())
-        .unwrap_or(-1)
 }
 
 /// 自定义图标状态键：red 需要 tun，blue 需要 sysProxy，green 需要 tun，white 需要 off。
@@ -306,12 +250,11 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
     }
 
     // 托盘只由这里创建（tauri.conf.json 不声明 trayIcon），否则配置里的托盘会抢先
-    // 占用 TRAY_ID，这里的菜单/点击监听都不会注册
+    // 占用 TRAY_ID，这里的点击监听不会注册
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        // close_tray_icon 只是隐藏，重新显示即可，避免重复注册监听器
+        // 已创建过（重复调用 setup）就只刷新，避免重复注册监听器
         let _ = tray.set_visible(true);
         refresh_tray_icon(app);
-        rebuild_tray_menu(app);
         return Ok(());
     }
 
@@ -322,9 +265,10 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
     };
     let image = image_from_bytes(icon_bytes(status)).ok_or("tray icon load failed")?;
 
+    // 没有右键菜单：弹窗就是整个 app 的界面，左右键都打开 / 收起弹窗
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .icon(image)
-        .show_menu_on_left_click(config.swap_tray_click());
+        .show_menu_on_left_click(false);
 
     #[cfg(target_os = "macos")]
     {
@@ -333,39 +277,23 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
 
     let tray = builder.build(app)?;
 
-    tray.on_menu_event(|app, event| {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            handle_menu_event(&app, event.id().as_ref()).await;
-        });
-    });
-
-    // 菜单只在配置/内核事件和菜单动作之后重建。
-    // 不能在点击时重建：macOS 弹出菜单期间 set_menu 会把正在显示的菜单换掉，
-    // 用户点到的是旧菜单，事件 id 失效，表现为点了没反应。
     tray.on_tray_icon_event(|tray, event| {
         if let TrayIconEvent::Click {
-            button,
+            button: MouseButton::Left | MouseButton::Right,
             button_state: tauri::tray::MouseButtonState::Up,
             rect,
             ..
         } = event
         {
             let app = tray.app_handle().clone();
-            let swap = current_swap_tray_click(&app);
-            if matches!(
-                (button, swap),
-                (MouseButton::Left, false) | (MouseButton::Right, true)
-            ) {
-                // 托盘弹窗就是整个 app 的界面；托盘事件的矩形是物理像素
-                let scale = app
-                    .primary_monitor()
-                    .ok()
-                    .flatten()
-                    .map(|m| m.scale_factor())
-                    .unwrap_or(1.0);
-                crate::popover::toggle(&app, crate::popover::rect_to_px(&rect, scale));
-            }
+            // 托盘事件的矩形是物理像素
+            let scale = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|m| m.scale_factor())
+                .unwrap_or(1.0);
+            crate::popover::toggle(&app, crate::popover::rect_to_px(&rect, scale));
         }
     });
 
@@ -374,518 +302,12 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
     }
 
     refresh_tray_icon(app);
-    rebuild_tray_menu(app);
     Ok(())
-}
-
-fn current_swap_tray_click<R: Runtime>(app: &AppHandle<R>) -> bool {
-    if let Ok(dir) = paths::data_dir(app) {
-        app_config::read_app_config(&paths::app_config_path(&dir)).swap_tray_click()
-    } else {
-        false
-    }
 }
 
 fn current_status<R: Runtime>(app: &AppHandle<R>) -> TrayIconStatus {
     let (cfg, mihomo, _) = load_config(app);
     app_config::calculate_tray_icon_status(cfg.sys_proxy.enable, mihomo.tun_enabled())
-}
-
-// ---------------------------------------------------------------------------
-// 菜单构建
-// ---------------------------------------------------------------------------
-
-async fn fetch_groups<R: Runtime>(app: &AppHandle<R>) -> Vec<Value> {
-    match crate::mihomo_api::mihomo_groups(app, false).await {
-        Ok(Value::Array(arr)) => arr,
-        Ok(other) => {
-            log::warn!("mihomoGroups returned non-array: {other}");
-            Vec::new()
-        }
-        Err(e) => {
-            log::warn!("mihomoGroups failed: {e}");
-            Vec::new()
-        }
-    }
-}
-
-/// 构建托盘右键菜单。返回 None 表示数据不全/失败。
-pub async fn build_menu<R: Runtime>(app: &AppHandle<R>) -> Option<Menu<R>> {
-    let (config, mihomo, profile) = load_config(app);
-    let lang = config.language().to_string();
-
-    // 先取代理分组（唯一 await），避免 `&dyn IsMenuItem` 跨 await 存活破坏 Send。
-    let groups = if config.proxy_in_tray() && !cfg!(target_os = "linux") {
-        fetch_groups(app).await
-    } else {
-        Vec::new()
-    };
-
-    let separator = || PredefinedMenuItem::separator(app).ok();
-
-    let rule = CheckMenuItem::with_id(
-        app,
-        "rule",
-        i18n::t(&lang, "tray.ruleMode"),
-        true,
-        mihomo.mode() == "rule",
-        config.rule_mode_shortcut.as_deref().map(str::to_string),
-    )
-    .ok()?;
-    let global = CheckMenuItem::with_id(
-        app,
-        "global",
-        i18n::t(&lang, "tray.globalMode"),
-        true,
-        mihomo.mode() == "global",
-        config.global_mode_shortcut.as_deref().map(str::to_string),
-    )
-    .ok()?;
-    let direct = CheckMenuItem::with_id(
-        app,
-        "direct",
-        i18n::t(&lang, "tray.directMode"),
-        true,
-        mihomo.mode() == "direct",
-        config.direct_mode_shortcut.as_deref().map(str::to_string),
-    )
-    .ok()?;
-
-    let sys_proxy = CheckMenuItem::with_id(
-        app,
-        "sysproxy",
-        i18n::t(&lang, "tray.systemProxy"),
-        true,
-        config.sys_proxy.enable,
-        config
-            .trigger_sys_proxy_shortcut
-            .as_deref()
-            .map(str::to_string),
-    )
-    .ok()?;
-    let tun = CheckMenuItem::with_id(
-        app,
-        "tun",
-        i18n::t(&lang, "tray.tun"),
-        true,
-        mihomo.tun_enabled(),
-        config.trigger_tun_shortcut.as_deref().map(str::to_string),
-    )
-    .ok()?;
-
-    let menu = Menu::new(app).ok()?;
-
-    // 规则/全局/直连（单选）
-    let modes: Vec<&dyn tauri::menu::IsMenuItem<R>> = vec![&rule, &global, &direct];
-    menu.append_items(&modes).ok()?;
-    if let Some(s) = separator() {
-        let _ = menu.append(&s);
-    }
-    // 系统代理 / TUN（勾选项）
-    let toggles: Vec<&dyn tauri::menu::IsMenuItem<R>> = vec![&sys_proxy, &tun];
-    menu.append_items(&toggles).ok()?;
-
-    // 构建代理组子菜单（先构建，稍后按位置插入）
-    let group_submenus: Vec<Submenu<R>> = build_group_submenus(app, &config, &groups, &lang);
-    log::debug!(
-        "tray menu: {} groups fetched, {} submenus built",
-        groups.len(),
-        group_submenus.len()
-    );
-
-    // 代理组
-    if !group_submenus.is_empty() {
-        if let Some(s) = separator() {
-            let _ = menu.append(&s);
-        }
-        if config.tray_proxy_group_style() == "submenu" {
-            let proxy_groups = Submenu::with_id(
-                app,
-                "proxy-groups",
-                i18n::t(&lang, "tray.proxyGroups"),
-                true,
-            )
-            .ok()?;
-            let refs: Vec<&dyn tauri::menu::IsMenuItem<R>> = group_submenus
-                .iter()
-                .map(|g| g as &dyn tauri::menu::IsMenuItem<R>)
-                .collect();
-            proxy_groups.append_items(&refs).ok()?;
-            let _ = menu.append(&proxy_groups);
-        } else {
-            let refs: Vec<&dyn tauri::menu::IsMenuItem<R>> = group_submenus
-                .iter()
-                .map(|g| g as &dyn tauri::menu::IsMenuItem<R>)
-                .collect();
-            menu.append_items(&refs).ok()?;
-        }
-    }
-
-    if let Some(s) = separator() {
-        let _ = menu.append(&s);
-    }
-
-    // 订阅配置子菜单
-    let profiles = Submenu::with_id(app, "profiles", i18n::t(&lang, "tray.profiles"), true).ok()?;
-    let mut profile_items: Vec<CheckMenuItem<R>> = Vec::new();
-    for item in &profile.items {
-        let id = item.id.clone().unwrap_or_default();
-        let name = item.name.clone().unwrap_or_default();
-        let checked = Some(&id) == profile.current.as_ref();
-        if let Ok(ci) = CheckMenuItem::with_id(
-            app,
-            format!("profile:{id}"),
-            name,
-            true,
-            checked,
-            None::<String>,
-        ) {
-            profile_items.push(ci);
-        }
-    }
-    let profile_refs: Vec<&dyn tauri::menu::IsMenuItem<R>> = profile_items
-        .iter()
-        .map(|i| i as &dyn tauri::menu::IsMenuItem<R>)
-        .collect();
-    profiles.append_items(&profile_refs).ok()?;
-    let _ = menu.append(&profiles);
-
-    if let Some(s) = separator() {
-        let _ = menu.append(&s);
-    }
-
-    // 打开目录子菜单（应用目录 / 工作目录 / 内核目录 / 日志目录）
-    let open_dirs = Submenu::with_id(
-        app,
-        "open-dirs",
-        i18n::t(&lang, "tray.openDirectories.title"),
-        true,
-    )
-    .ok()?;
-    let dir_entries = [
-        ("dir-app", "tray.openDirectories.appDir"),
-        ("dir-work", "tray.openDirectories.workDir"),
-        ("dir-core", "tray.openDirectories.coreDir"),
-        ("dir-log", "tray.openDirectories.logDir"),
-    ];
-    let mut dir_items: Vec<MenuItem<R>> = Vec::new();
-    for (id, label_key) in &dir_entries {
-        if let Ok(mi) = MenuItem::with_id(app, *id, i18n::t(&lang, label_key), true, None::<String>)
-        {
-            dir_items.push(mi);
-        }
-    }
-    let dir_refs: Vec<&dyn tauri::menu::IsMenuItem<R>> = dir_items
-        .iter()
-        .map(|i| i as &dyn tauri::menu::IsMenuItem<R>)
-        .collect();
-    open_dirs.append_items(&dir_refs).ok()?;
-    let _ = menu.append(&open_dirs);
-
-    // 复制环境变量
-    let env_types = config.env_type();
-    if env_types.len() > 1 {
-        let copy_env_sub =
-            Submenu::with_id(app, "copy-env", i18n::t(&lang, "tray.copyEnv"), true).ok()?;
-        let mut env_items: Vec<MenuItem<R>> = Vec::new();
-        for t in &env_types {
-            if let Ok(mi) =
-                MenuItem::with_id(app, format!("copyenv:{t}"), t.clone(), true, None::<String>)
-            {
-                env_items.push(mi);
-            }
-        }
-        let env_refs: Vec<&dyn tauri::menu::IsMenuItem<R>> = env_items
-            .iter()
-            .map(|i| i as &dyn tauri::menu::IsMenuItem<R>)
-            .collect();
-        copy_env_sub.append_items(&env_refs).ok()?;
-        let _ = menu.append(&copy_env_sub);
-    } else if let Some(t) = env_types.first() {
-        let copyenv_item = MenuItem::with_id(
-            app,
-            format!("copyenv:{t}"),
-            i18n::t(&lang, "tray.copyEnv"),
-            true,
-            None::<String>,
-        )
-        .ok()?;
-        let _ = menu.append(&copyenv_item);
-    }
-
-    if let Some(s) = separator() {
-        let _ = menu.append(&s);
-    }
-
-    let restart = MenuItem::with_id(
-        app,
-        "restart",
-        i18n::t(&lang, "actions.restartApp"),
-        true,
-        config.restart_app_shortcut.as_deref().map(str::to_string),
-    )
-    .ok()?;
-    let quit = MenuItem::with_id(
-        app,
-        "quit",
-        i18n::t(&lang, "actions.quit.button"),
-        true,
-        Some("CommandOrControl+Q".to_string()),
-    )
-    .ok()?;
-    let tail: Vec<&dyn tauri::menu::IsMenuItem<R>> = vec![&restart, &quit];
-    menu.append_items(&tail).ok()?;
-
-    Some(menu)
-}
-
-fn build_group_submenus<R: Runtime>(
-    app: &AppHandle<R>,
-    config: &AppConfig,
-    groups: &[Value],
-    lang: &str,
-) -> Vec<Submenu<R>> {
-    let mut out = Vec::new();
-    for group in groups {
-        let name = group
-            .get("name")
-            .and_then(|n| n.as_str())
-            .unwrap_or("")
-            .to_string();
-        let now = group
-            .get("now")
-            .and_then(|n| n.as_str())
-            .unwrap_or("")
-            .to_string();
-        let label = group_label(&name, &now, config.show_current_proxy_in_tray());
-
-        let Some(sub) = Submenu::with_id(app, format!("group:{name}"), label, true).ok() else {
-            continue;
-        };
-
-        // 延迟测试项
-        let delay_test = MenuItem::with_id(
-            app,
-            delay_test_id(&name),
-            i18n::t(lang, "tray.delayTest"),
-            true,
-            None::<String>,
-        )
-        .ok();
-        let sep = PredefinedMenuItem::separator(app).ok();
-
-        let all = group
-            .get("all")
-            .and_then(|a| a.as_array())
-            .cloned()
-            .unwrap_or_default();
-        let mut child_items: Vec<CheckMenuItem<R>> = Vec::new();
-        for proxy in &all {
-            let pname = proxy
-                .get("name")
-                .and_then(|n| n.as_str())
-                .unwrap_or("")
-                .to_string();
-            let delay = last_delay(proxy);
-            let plabel = proxy_node_label(&pname, delay);
-            let checked = pname == now;
-            if let Ok(ci) = CheckMenuItem::with_id(
-                app,
-                proxy_item_id(&name, &pname),
-                plabel,
-                true,
-                checked,
-                None::<String>,
-            ) {
-                child_items.push(ci);
-            }
-        }
-
-        // 组装子菜单：延迟测试、分隔线、各节点（存于 testUrl 供延迟测试用时读取）
-        let mut refs: Vec<&dyn tauri::menu::IsMenuItem<R>> = Vec::new();
-        if let Some(dt) = delay_test.as_ref() {
-            refs.push(dt);
-        }
-        if let Some(s) = sep.as_ref() {
-            refs.push(s);
-        }
-        for c in &child_items {
-            refs.push(c);
-        }
-        if sub.append_items(&refs).is_err() {
-            continue;
-        }
-        out.push(sub);
-    }
-    out
-}
-
-// ---------------------------------------------------------------------------
-// 菜单动作
-// ---------------------------------------------------------------------------
-
-async fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
-    log::debug!("tray menu event: {id}");
-    match id {
-        "rule" | "global" | "direct" => switch_mode(app, id).await,
-        "sysproxy" => {
-            let (config, _, _) = load_config(app);
-            let enable = !config.sys_proxy.enable;
-            toggle_sysproxy(app, enable).await;
-        }
-        "tun" => {
-            let (_, mihomo, _) = load_config(app);
-            let enable = !mihomo.tun_enabled();
-            toggle_tun(app, enable).await;
-        }
-        "restart" => app.request_restart(),
-        "quit" => app.exit(0),
-        "dir-app" | "dir-work" | "dir-core" | "dir-log" => open_directory(app, id).await,
-        _ => {
-            if let Some(rest) = id.strip_prefix("profile:") {
-                switch_profile(app, rest).await;
-            } else if let Some(t) = id.strip_prefix("copyenv:") {
-                copy_env_for_type(app, t).await;
-            } else if let Some(group) = parse_delay_test_id(id) {
-                delay_test(app, &group).await;
-            } else if let Some((group, proxy)) = parse_proxy_item_id(id) {
-                switch_proxy(app, &group, &proxy).await;
-            }
-        }
-    }
-}
-
-async fn open_directory<R: Runtime>(app: &AppHandle<R>, id: &str) {
-    let Ok(data_dir) = paths::data_dir(app) else {
-        return;
-    };
-    let path = match id {
-        "dir-app" => data_dir,
-        "dir-work" => data_dir.join("work"),
-        "dir-core" => paths::core_dir(),
-        "dir-log" => paths::log_dir(&data_dir),
-        _ => return,
-    };
-    let _ = app.opener().open_path(path.to_string_lossy(), None::<&str>);
-}
-
-async fn switch_mode<R: Runtime>(app: &AppHandle<R>, mode: &str) {
-    let _ = crate::config::mihomo::patch_controled_mihomo_config_impl(app, json!({ "mode": mode }))
-        .await;
-    let _ = crate::mihomo_api::patch_mihomo_config(json!({ "mode": mode })).await;
-    events::notify(app, "controledMihomoConfigUpdated");
-    events::notify(app, "groupsUpdated");
-    rebuild_tray_menu(app);
-    refresh_tray_icon(app);
-}
-
-async fn toggle_sysproxy<R: Runtime>(app: &AppHandle<R>, enable: bool) {
-    // m7-01：与 TS 的 triggerSysProxyChecked 一致，开启前先确认内核在 mixed-port 监听，
-    // 失败时如实报错且不改配置，避免系统代理指向死端口导致无声断网。
-    if let Err(e) = crate::sysproxy::trigger_sys_proxy_checked_inner(app, enable).await {
-        log::warn!("Failed to toggle system proxy: {e}");
-        let _ = app.notification().builder().title(e).show();
-        rebuild_tray_menu(app);
-        refresh_tray_icon(app);
-        return;
-    }
-    let _ =
-        crate::config::app::patch_app_config_impl(app, json!({ "sysProxy": { "enable": enable } }))
-            .await;
-    events::notify(app, "appConfigUpdated");
-    // 失败时忽略，菜单和图标仍要刷新
-    rebuild_tray_menu(app);
-    refresh_tray_icon(app);
-}
-
-async fn toggle_tun<R: Runtime>(app: &AppHandle<R>, enable: bool) {
-    if enable {
-        let has_perms = matches!(
-            crate::permissions::check_mihomo_core_permissions(app).await,
-            Ok(true)
-        );
-        if !has_perms {
-            if cfg!(windows) {
-                // m7-08：与 TS 一致，Windows 上 restart_as_admin 已调度提权重启并 app.exit(0)，
-                // 不能再继续 patch 配置（由即将退出的进程写配置会与退出赛跑）。
-                let granted = crate::permissions::restart_as_admin(app.clone(), true)
-                    .await
-                    .is_ok();
-                if !granted {
-                    rebuild_tray_menu(app);
-                    refresh_tray_icon(app);
-                }
-                return;
-            }
-            let granted = crate::permissions::request_tun_permissions(app.clone())
-                .await
-                .is_ok();
-            if !granted {
-                rebuild_tray_menu(app);
-                refresh_tray_icon(app);
-                return;
-            }
-        }
-        let _ = crate::config::mihomo::patch_controled_mihomo_config_impl(
-            app,
-            json!({ "tun": { "enable": true }, "dns": { "enable": true } }),
-        )
-        .await;
-    } else {
-        let _ = crate::config::mihomo::patch_controled_mihomo_config_impl(
-            app,
-            json!({ "tun": { "enable": false } }),
-        )
-        .await;
-    }
-    events::notify(app, "controledMihomoConfigUpdated");
-    rebuild_tray_menu(app);
-    refresh_tray_icon(app);
-}
-
-async fn switch_proxy<R: Runtime>(app: &AppHandle<R>, group: &str, proxy: &str) {
-    let _ = crate::mihomo_api::mihomo_change_proxy(group, proxy).await;
-    let (config, _, _) = load_config(app);
-    if config.auto_close_connection() {
-        let _ = crate::mihomo_api::mihomo_close_all_connections().await;
-    }
-}
-
-async fn delay_test<R: Runtime>(app: &AppHandle<R>, group: &str) {
-    // tray.ts 传 group.testUrl；从 mihomoGroups 重新取该组的 testUrl。
-    let test_url = fetch_groups(app)
-        .await
-        .iter()
-        .find(|g| g.get("name").and_then(|n| n.as_str()) == Some(group))
-        .and_then(|g| g.get("testUrl").and_then(|t| t.as_str()).map(String::from))
-        .unwrap_or_default();
-    let _ = crate::mihomo_api::mihomo_group_delay(app, group, Some(test_url)).await;
-    events::notify(app, "groupsUpdated");
-}
-
-async fn switch_profile<R: Runtime>(app: &AppHandle<R>, id: &str) {
-    let (_, _, profile) = load_config(app);
-    if Some(id) == profile.current.as_deref() {
-        return;
-    }
-    let _ = crate::config::profile::change_current_profile_impl(app, id.to_string()).await;
-    events::notify(app, "profileConfigUpdated");
-    rebuild_tray_menu(app);
-    refresh_tray_icon(app);
-}
-
-async fn copy_env_for_type<R: Runtime>(app: &AppHandle<R>, env_type: &str) {
-    let (config, mihomo, _) = load_config(app);
-    let host = config
-        .sys_proxy
-        .host
-        .clone()
-        .unwrap_or_else(|| "127.0.0.1".to_string());
-    let proxy_url = format!("http://{host}:{}", mihomo.mixed_port());
-    let text = env_text(env_type, &proxy_url);
-    if !text.is_empty() {
-        let _ = app.clipboard().write_text(text);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -987,43 +409,8 @@ pub fn set_traffic_tooltip<R: Runtime>(app: &AppHandle<R>, up: f64, down: f64) {
 }
 
 // ---------------------------------------------------------------------------
-// 重建 / 弹出菜单（供 3b 悬浮窗复用）
-// ---------------------------------------------------------------------------
-
-pub fn rebuild_tray_menu<R: Runtime>(app: &AppHandle<R>) {
-    let Some(tray) = app.tray_by_id(TRAY_ID) else {
-        return;
-    };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        match build_menu(&app).await {
-            Some(menu) => {
-                if let Err(e) = tray.set_menu(Some(menu)) {
-                    log::warn!("set tray menu failed: {e}");
-                }
-            }
-            None => log::warn!("build tray menu failed"),
-        }
-    });
-}
-
-// ---------------------------------------------------------------------------
 // 前端路由过来的 channel 命令
 // ---------------------------------------------------------------------------
-
-#[tauri::command]
-pub fn show_tray_icon<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    // 前端先 patchAppConfig({disableTray:false}) 再调这里；setup_tray 会创建或重新显示
-    setup_tray(&app).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn close_tray_icon<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        tray.set_visible(false).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
 
 #[tauri::command]
 pub fn update_tray_icon<R: Runtime>(app: AppHandle<R>) {
@@ -1111,11 +498,6 @@ pub fn tray_traffic_icon<R: Runtime>(app: AppHandle<R>, png: String, enabled: bo
     }
 }
 
-#[tauri::command]
-pub fn update_tray_menu<R: Runtime>(app: AppHandle<R>) {
-    rebuild_tray_menu(&app);
-}
-
 /// 复制环境变量（`copyEnv` channel）。
 #[tauri::command]
 pub fn copy_env<R: Runtime>(app: AppHandle<R>, env_type: String) -> Result<(), String> {
@@ -1184,50 +566,6 @@ mod tests {
             "$env.HTTP_PROXY = \"http://127.0.0.1:7890\"; $env.HTTPS_PROXY = \"http://127.0.0.1:7890\"; $env.ALL_PROXY = \"http://127.0.0.1:7890\""
         );
         assert_eq!(env_text("unknown", url), "");
-    }
-
-    #[test]
-    fn menu_ids_round_trip_names_with_special_characters() {
-        for (g, p) in [
-            ("G", "N"),
-            ("a:b", "c:d"),
-            ("quit", "show"),
-            ("组 🇭🇰", "\"x\""),
-        ] {
-            assert_eq!(
-                parse_proxy_item_id(&proxy_item_id(g, p)),
-                Some((g.into(), p.into()))
-            );
-            assert_eq!(parse_delay_test_id(&delay_test_id(g)), Some(g.into()));
-        }
-        // 固定菜单 id 不会被误解析成节点/测速
-        for fixed in ["quit", "show", "rule", "profile:x", "copyenv:bash"] {
-            assert_eq!(parse_proxy_item_id(fixed), None);
-            assert_eq!(parse_delay_test_id(fixed), None);
-        }
-    }
-
-    #[test]
-    fn formats_proxy_node_labels() {
-        assert_eq!(proxy_node_label("Node A", 123), "Node A   (123ms)");
-        assert_eq!(proxy_node_label("Node A", 0), "Node A   (Timeout)");
-        assert_eq!(proxy_node_label("Node A", -1), "Node A");
-    }
-
-    #[test]
-    fn formats_group_labels() {
-        assert_eq!(group_label("G", "n1", false), "G");
-        assert_eq!(group_label("G", "n1", true), "G | n1");
-    }
-
-    #[test]
-    fn reads_last_delay_from_history() {
-        let proxy = json!({ "history": [{ "delay": 10 }, { "delay": 0 }] });
-        assert_eq!(last_delay(&proxy), 0);
-        let no_history = json!({ "name": "x" });
-        assert_eq!(last_delay(&no_history), -1);
-        let empty = json!({ "history": [] });
-        assert_eq!(last_delay(&empty), -1);
     }
 
     #[test]

@@ -50,8 +50,6 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   getInterfaces: { command: 'get_interfaces', args: noArgs },
   getFileStr: { command: 'get_work_file_str', args: ([path]) => ({ path }) },
   setFileStr: { command: 'set_work_file_str', args: ([path, content]) => ({ path, content }) },
-  showTrayIcon: { command: 'show_tray_icon', args: noArgs },
-  closeTrayIcon: { command: 'close_tray_icon', args: noArgs },
   updateTrayIcon: { command: 'update_tray_icon', args: noArgs },
   updateTrayIconImmediate: {
     command: 'update_tray_icon_immediate',

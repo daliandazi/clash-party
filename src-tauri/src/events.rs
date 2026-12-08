@@ -24,7 +24,6 @@ pub fn emit_config_event<R: Runtime>(app: AppHandle<R>, channel: String) {
             | "profileConfigUpdated"
             | "groupsUpdated"
     ) {
-        crate::tray::rebuild_tray_menu(&app);
         crate::tray::refresh_tray_icon(&app);
     }
     notify(&app, channel);

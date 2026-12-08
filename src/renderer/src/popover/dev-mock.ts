@@ -268,8 +268,6 @@ async function mockInvoke<T>(command: string, args?: unknown): Promise<T> {
     case 'patch_mihomo_config_cmd':
     case 'mihomo_close_all_connections_cmd':
     case 'update_tray_icon':
-    case 'update_tray_menu':
-    case 'update_floating_window':
       return undefined as T
     default:
       return undefined as T

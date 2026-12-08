@@ -15,7 +15,7 @@ import {
   showTunPermissionDialog,
   updateTrayIconImmediate
 } from '@renderer/utils/ipc'
-import { invoke as ipcInvoke, send as ipcSend } from '@renderer/utils/bridge'
+import { invoke as ipcInvoke } from '@renderer/utils/bridge'
 import { platform } from '@renderer/utils/init'
 
 export function usePopoverTun(): {
@@ -56,8 +56,6 @@ export function usePopoverTun(): {
       } else {
         await patchControledMihomoConfig({ tun: { enable } })
       }
-      ipcSend('updateFloatingWindow')
-      ipcSend('updateTrayMenu')
     } catch (e) {
       console.error('[popover] tun failed', e)
       updateTrayIconImmediate(sysProxyEnabled, tunEnabled)

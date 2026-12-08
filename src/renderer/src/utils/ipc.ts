@@ -142,8 +142,6 @@ export interface IpcApi {
   readTheme: (theme: string) => Promise<string>
   writeTheme: (theme: string, css: string) => Promise<void>
   // Tray
-  showTrayIcon: () => Promise<void>
-  closeTrayIcon: () => Promise<void>
   updateTrayIcon: () => Promise<void>
   // Window
   createHeapSnapshot: () => Promise<void>
@@ -292,8 +290,6 @@ export const IPC_API_CHANNELS: readonly string[] = [
   'importThemes',
   'readTheme',
   'writeTheme',
-  'showTrayIcon',
-  'closeTrayIcon',
   'updateTrayIcon',
   'createHeapSnapshot',
   'registerShortcut',
@@ -439,8 +435,6 @@ export const {
   readTheme,
   writeTheme,
   // Tray
-  showTrayIcon,
-  closeTrayIcon,
   updateTrayIcon,
   // Window
   createHeapSnapshot,

@@ -2,7 +2,6 @@ import React, { memo, useCallback } from 'react'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import { quitApp, triggerSysProxy, updateTrayIconImmediate } from '@renderer/utils/ipc'
-import { send as ipcSend } from '@renderer/utils/bridge'
 import { Cell, Switch } from '../components/ui'
 import { usePopoverNav, type SubPageId } from '../nav'
 import { usePopoverTun } from '../use-tun'
@@ -26,7 +25,6 @@ const SettingsTab: React.FC = () => {
     try {
       await patchAppConfig({ sysProxy: { enable } })
       await triggerSysProxy(enable)
-      ipcSend('updateTrayMenu')
     } catch (e) {
       await patchAppConfig({ sysProxy: { enable: !enable } })
       updateTrayIconImmediate(!enable, tunEnabled)

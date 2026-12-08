@@ -101,14 +101,8 @@ describe('resolveRustRoute', () => {
   })
 
   it('maps phase 3a tray and copyEnv channels', () => {
-    expect(resolveRustRoute('showTrayIcon', [])).toEqual({
-      command: 'show_tray_icon',
-      args: {}
-    })
-    expect(resolveRustRoute('closeTrayIcon', [])).toEqual({
-      command: 'close_tray_icon',
-      args: {}
-    })
+    expect(resolveRustRoute('showTrayIcon', [])).toBeNull()
+    expect(resolveRustRoute('closeTrayIcon', [])).toBeNull()
     expect(resolveRustRoute('updateTrayIcon', [])).toEqual({
       command: 'update_tray_icon',
       args: {}

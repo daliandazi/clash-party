@@ -980,7 +980,6 @@ async fn detect_stdout(
             tauri::async_runtime::spawn(async move {
                 disable_tun_quiet(&app).await;
                 crate::events::notify(&app, "controledMihomoConfigUpdated");
-                crate::tray::rebuild_tray_menu(&app);
             });
             StdoutSignal::Reject(msg)
         }

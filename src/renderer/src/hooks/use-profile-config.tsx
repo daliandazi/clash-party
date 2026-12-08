@@ -8,7 +8,6 @@ import {
   setProfileConfig as set,
   updateProfileItem as update
 } from '@renderer/utils/ipc'
-import { send as ipcSend } from '../utils/bridge'
 import { createConfigContext } from './create-config-context'
 
 const { Provider, useConfig } = createConfigContext<IProfileConfig>({
@@ -43,19 +42,15 @@ const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ childr
   const pendingTask = useRef<Promise<void> | null>(null)
 
   const withErrorHandling = useCallback(
-    (action: () => Promise<void>, errorKey: string, updateTray = true) =>
-      async () => {
-        try {
-          await action()
-        } catch (e) {
-          await showError(e, errorKey)
-        } finally {
-          mutate()
-          if (updateTray) {
-            ipcSend('updateTrayMenu')
-          }
-        }
-      },
+    (action: () => Promise<void>, errorKey: string) => async () => {
+      try {
+        await action()
+      } catch (e) {
+        await showError(e, errorKey)
+      } finally {
+        mutate()
+      }
+    },
     [mutate]
   )
 
@@ -112,7 +107,6 @@ const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ childr
 
       if (config) {
         mutate({ ...config, current: id }, false)
-        ipcSend('updateTrayMenu')
       }
 
       targetProfileId.current = id

@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  on as ipcOn,
-  removeListener as ipcRemoveListener,
-  send as ipcSend
-} from '@renderer/utils/bridge'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '@renderer/utils/bridge'
 import {
   coreUptimeSecs,
   getDelayHistory,
@@ -234,8 +230,6 @@ export function usePopoverConnection(): PopoverConnection {
         await patchAppConfig({ sysProxy: { enable: on } })
         await triggerSysProxy(on)
         // 与侧栏系统代理开关一致：同步托盘菜单和悬浮窗
-        ipcSend('updateTrayMenu')
-        ipcSend('updateFloatingWindow')
       } catch (e) {
         await patchAppConfig({ sysProxy: { enable: previous } })
         console.error('[popover] sysproxy failed', e)
@@ -254,7 +248,6 @@ export function usePopoverConnection(): PopoverConnection {
         await patchMihomoConfig({ mode: m })
         if (autoCloseConnection) await mihomoCloseAllConnections()
         await loadGroups()
-        ipcSend('updateTrayMenu')
         await updateTrayIcon()
       } catch (e) {
         console.error('[popover] switch mode failed', e)
@@ -286,7 +279,6 @@ export function usePopoverConnection(): PopoverConnection {
         // 与节点页一致：切换节点后按设置关闭旧连接，让应用立刻走新节点
         if (autoCloseConnection) await mihomoCloseAllConnections()
         await loadGroups()
-        ipcSend('updateTrayMenu')
       } catch (e) {
         console.error('[popover] change proxy failed', e)
       }

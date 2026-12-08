@@ -80,10 +80,6 @@ pub fn work_dir(data_dir: &Path, diff_work_dir: bool, current: Option<&str>) -> 
     }
 }
 
-pub fn log_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join("logs")
-}
-
 /// `mihomoTestDir()`：`data/test`（内核 `-t` 校验的 `-d` 参数）。
 pub fn test_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("test")
@@ -220,10 +216,5 @@ mod tests {
         assert_eq!(work_dir(d, false, Some("abc")), Path::new("/data/work"));
         assert_eq!(work_dir(d, true, None), Path::new("/data/work/default"));
         assert_eq!(work_dir(d, true, Some("abc")), Path::new("/data/work/abc"));
-    }
-
-    #[test]
-    fn builds_log_dir() {
-        assert_eq!(log_dir(Path::new("/data")), Path::new("/data/logs"));
     }
 }

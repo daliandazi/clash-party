@@ -33,7 +33,6 @@ import {
   updatePluginProfile,
   updateProfileItem as updateProfileItemIpc
 } from '@renderer/utils/ipc'
-import { send as ipcSend } from '@renderer/utils/bridge'
 import { SubPage } from '../nav'
 import { Cell, Empty, Group, SearchBox, Segmented, Switch, TextField } from '../components/ui'
 import { CheckIcon } from '../components/icons'
@@ -336,7 +335,6 @@ const ProfilesPage: React.FC = () => {
       if (!window.confirm(`确定要删除订阅「${item.name}」吗？此操作无法撤销。`)) return
       try {
         await removeProfileItem(item.id)
-        ipcSend('updateTrayMenu')
         showToast('已删除')
       } catch (e) {
         showToast('删除失败：' + String(e))
@@ -351,7 +349,6 @@ const ProfilesPage: React.FC = () => {
       if (item.id === currentId) return
       try {
         await changeCurrentProfile(item.id)
-        ipcSend('updateTrayMenu')
         showToast(`已切换到 ${item.name}`)
       } catch (e) {
         showToast('切换失败：' + String(e))

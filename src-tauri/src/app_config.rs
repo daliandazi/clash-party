@@ -37,12 +37,6 @@ pub struct CustomTrayIcons {
 pub struct AppConfig {
     pub language: Option<String>,
     pub sys_proxy: SysProxyConfig,
-    pub env_type: Option<Vec<String>>,
-    pub auto_close_connection: Option<bool>,
-    pub proxy_in_tray: Option<bool>,
-    pub show_current_proxy_in_tray: Option<bool>,
-    pub tray_proxy_group_style: Option<String>,
-    pub swap_tray_click: Option<bool>,
     pub disable_tray_icon_color: Option<bool>,
     pub disable_tray: Option<bool>,
     pub use_dock_icon: Option<bool>,
@@ -73,36 +67,6 @@ impl AppConfig {
             Some("auto") => "auto",
             _ => "manual",
         }
-    }
-
-    pub fn env_type(&self) -> Vec<String> {
-        self.env_type.clone().unwrap_or_else(|| {
-            if cfg!(windows) {
-                vec!["powershell".to_string()]
-            } else {
-                vec!["bash".to_string()]
-            }
-        })
-    }
-
-    pub fn auto_close_connection(&self) -> bool {
-        self.auto_close_connection.unwrap_or(true)
-    }
-
-    pub fn proxy_in_tray(&self) -> bool {
-        self.proxy_in_tray.unwrap_or(true)
-    }
-
-    pub fn show_current_proxy_in_tray(&self) -> bool {
-        self.show_current_proxy_in_tray.unwrap_or(false)
-    }
-
-    pub fn tray_proxy_group_style(&self) -> &str {
-        self.tray_proxy_group_style.as_deref().unwrap_or("default")
-    }
-
-    pub fn swap_tray_click(&self) -> bool {
-        self.swap_tray_click.unwrap_or(false)
     }
 
     pub fn disable_tray_icon_color(&self) -> bool {
@@ -175,12 +139,6 @@ pub struct ProfileConfig {
 struct RawAppConfig {
     language: Option<String>,
     sys_proxy: RawSysProxy,
-    env_type: Option<Vec<String>>,
-    auto_close_connection: Option<bool>,
-    proxy_in_tray: Option<bool>,
-    show_current_proxy_in_tray: Option<bool>,
-    tray_proxy_group_style: Option<String>,
-    swap_tray_click: Option<bool>,
     disable_tray_icon_color: Option<bool>,
     disable_tray: Option<bool>,
     use_dock_icon: Option<bool>,
@@ -228,12 +186,6 @@ impl From<RawAppConfig> for AppConfig {
                 bypass: raw.sys_proxy.bypass,
                 pac_script: raw.sys_proxy.pac_script,
             },
-            env_type: raw.env_type,
-            auto_close_connection: raw.auto_close_connection,
-            proxy_in_tray: raw.proxy_in_tray,
-            show_current_proxy_in_tray: raw.show_current_proxy_in_tray,
-            tray_proxy_group_style: raw.tray_proxy_group_style,
-            swap_tray_click: raw.swap_tray_click,
             disable_tray_icon_color: raw.disable_tray_icon_color,
             disable_tray: raw.disable_tray,
             use_dock_icon: raw.use_dock_icon,
@@ -370,7 +322,6 @@ mod tests {
         let cfg = read_app_config(&config);
         assert_eq!(cfg.language(), "zh-CN");
         assert!(!cfg.sys_proxy.enable);
-        assert!(cfg.proxy_in_tray());
         assert!(cfg.use_dock_icon());
 
         write(
@@ -396,10 +347,6 @@ mod tests {
             cfg.sys_proxy.pac_script.as_deref(),
             Some("function FindProxyForURL(){}")
         );
-        assert_eq!(cfg.env_type(), vec!["bash", "fish"]);
-        assert!(!cfg.auto_close_connection());
-        assert!(!cfg.proxy_in_tray());
-        assert_eq!(cfg.tray_proxy_group_style(), "submenu");
         assert!(!cfg.use_dock_icon());
     }
 

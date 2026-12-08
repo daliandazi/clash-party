@@ -26,7 +26,6 @@ pub async fn change_language<R: Runtime>(app: &AppHandle<R>, lng: String) -> Res
         crate::config::app::patch_app_config_impl(app, serde_json::json!({ "language": lng }))
             .await?;
     }
-    crate::tray::rebuild_tray_menu(app);
     crate::tray::refresh_tray_icon(app);
     Ok(())
 }

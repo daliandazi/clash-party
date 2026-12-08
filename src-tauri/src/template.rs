@@ -46,7 +46,8 @@ fn dns_config() -> Value {
         "use-hosts": false,
         "use-system-hosts": false,
         "respect-rules": false,
-        "default-nameserver": ["tls://223.5.5.5"],
+        // 引导 DNS 只用来解析 DoH 服务器域名；用明文 UDP，853 端口（DoT）常被运营商 / 公司网络封
+        "default-nameserver": ["223.5.5.5", "119.29.29.29"],
         "nameserver": ["https://doh.pub/dns-query", "https://dns.alidns.com/dns-query"],
         "proxy-server-nameserver": ["https://doh.pub/dns-query", "https://dns.alidns.com/dns-query"],
         "direct-nameserver": [],
@@ -289,5 +290,20 @@ mod tests {
         assert_eq!(c["tun"]["device"], "utun1500");
         assert_eq!(c["dns"]["enhanced-mode"], "fake-ip");
         assert_eq!(c["sniffer"]["enable"], true);
+    }
+
+    #[test]
+    fn bootstrap_dns_uses_plain_udp() {
+        // 引导 DNS 走 DoT（853 端口）时，端口被封就会全部域名解析失败、所有节点超时
+        let dns = dns_config();
+        let list = dns["default-nameserver"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(list.len() >= 2, "至少两个备选");
+        for v in list {
+            let s = v.as_str().unwrap_or_default();
+            assert!(!s.contains("://"), "引导 DNS 不能带协议：{s}");
+        }
     }
 }

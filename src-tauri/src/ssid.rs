@@ -243,7 +243,6 @@ async fn handle_ssid_change<R: Runtime>(app: &AppHandle<R>) {
             } else {
                 crate::events::notify(app, "appConfigUpdated");
             }
-            crate::tray::rebuild_tray_menu(app);
             crate::tray::refresh_tray_icon(app);
             return Ok(());
         }
@@ -262,7 +261,6 @@ async fn handle_ssid_change<R: Runtime>(app: &AppHandle<R>) {
             )
             .await?;
             crate::events::notify(app, "appConfigUpdated");
-            crate::tray::rebuild_tray_menu(app);
             crate::tray::refresh_tray_icon(app);
         }
 

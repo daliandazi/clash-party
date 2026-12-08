@@ -479,7 +479,6 @@ pub async fn validate_tun_permissions_on_startup<R: Runtime>(
         json!({ "tun": { "enable": false } }),
     )
     .await?;
-    crate::tray::rebuild_tray_menu(app);
     log::info!("TUN auto-disabled due to insufficient permissions on startup");
     Ok(())
 }
@@ -514,7 +513,6 @@ pub async fn check_admin_restart_for_tun<R: Runtime>(
         }
 
         crate::core_manager::restart_core(app.clone(), false).await?;
-        crate::tray::rebuild_tray_menu(app);
         log::info!("TUN mode auto-enabled after admin restart");
         return Ok(Some(true));
     }

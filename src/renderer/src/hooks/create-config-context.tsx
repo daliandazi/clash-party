@@ -1,7 +1,7 @@
 import React, { createContext, useContext, ReactNode, useCallback, useEffect } from 'react'
 import { showError } from '@renderer/utils/error-display'
 import useSWR, { KeyedMutator } from 'swr'
-import { on as ipcOn, removeListener as ipcRemoveListener, send as ipcSend } from '../utils/bridge'
+import { on as ipcOn, removeListener as ipcRemoveListener } from '../utils/bridge'
 
 interface ConfigContextValue<T> {
   config: T | undefined
@@ -48,7 +48,6 @@ export function createConfigContext<T>(options: CreateConfigContextOptions<T>) {
 
 interface ActionOptions {
   errorKey: string
-  updateTray?: boolean
 }
 
 export function useConfigAction<T>(
@@ -63,9 +62,6 @@ export function useConfigAction<T>(
       await showError(e, options.errorKey)
     } finally {
       mutate()
-      if (options.updateTray) {
-        ipcSend('updateTrayMenu')
-      }
     }
-  }, [mutate, action, options.errorKey, options.updateTray])
+  }, [mutate, action, options.errorKey])
 }
