@@ -176,7 +176,7 @@ export interface IpcApi {
   relaunchApp: () => Promise<void>
   quitApp: () => Promise<void>
   navigateMainWindow: (route: string) => Promise<void>
-  openEditor: (kind: string, id: string, title?: string) => Promise<void>
+  openEditor: (kind: string, id: string, title?: string, extra?: string) => Promise<void>
   closeEditor: () => Promise<void>
 }
 

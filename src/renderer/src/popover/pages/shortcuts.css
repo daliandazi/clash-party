@@ -1,0 +1,31 @@
+/* 快捷键录制态：行内替换 Cell，显示一个呼吸点 + 提示文字。 */
+.shortcut-rec {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 11px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text2);
+  background: var(--surface);
+  text-align: left;
+  cursor: text;
+}
+.shortcut-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: shortcut-blink 1s ease-in-out infinite;
+}
+@keyframes shortcut-blink {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}

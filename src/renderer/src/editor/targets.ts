@@ -10,6 +10,7 @@ export type EditorKind =
   | 'profile' // 订阅文件
   | 'override-js' // 覆写脚本
   | 'override-yaml' // 覆写 YAML
+  | 'override-log' // 覆写脚本执行日志（只读）
   | 'rule' // 订阅附带的规则片段
   | 'pac' // 系统代理 PAC 脚本
   | 'provider' // 外部资源内容（只读查看）
@@ -27,6 +28,7 @@ const KINDS: readonly EditorKind[] = [
   'profile',
   'override-js',
   'override-yaml',
+  'override-log',
   'rule',
   'pac',
   'provider',
@@ -52,7 +54,7 @@ export function parseTarget(hash: string): EditorTarget | null {
 
 /** 只读目标：provider 内容由内核下载，运行配置由后端生成，改了也会被覆盖。 */
 export function isReadOnly(kind: EditorKind): boolean {
-  return kind === 'provider' || kind === 'runtime'
+  return kind === 'provider' || kind === 'runtime' || kind === 'override-log'
 }
 
 export function languageOf(target: EditorTarget): EditorLanguage {
@@ -60,6 +62,8 @@ export function languageOf(target: EditorTarget): EditorLanguage {
     case 'override-js':
     case 'pac':
       return 'javascript'
+    case 'override-log':
+      return 'text'
     case 'provider': {
       // 与旧版查看器一致：mrs 二进制规则集转成文本后按纯文本显示，其余按 YAML
       const format = target.extra.format
@@ -84,6 +88,8 @@ export function saveHint(kind: EditorKind): string {
       return '保存后立即重新加载配置。'
     case 'pac':
       return '保存后，PAC 模式下会重新应用系统代理。'
+    case 'override-log':
+      return '只读：最近一次运行覆写脚本的输出。'
     case 'provider':
       return '只读：内容由内核按订阅下载。'
     case 'runtime':

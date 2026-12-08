@@ -10,15 +10,30 @@ const EDITOR: &str = "editor";
 const WIDTH: f64 = 820.0;
 const HEIGHT: f64 = 620.0;
 
-/// 编辑目标。`kind` 由前端解释（profile / override / rule / pac / provider / css …），
+/// 编辑目标。`kind` 由前端解释（profile / override / rule / pac / provider …），
 /// 这里只做安全的 URL 拼接，不解析业务含义。
-fn editor_url(kind: &str, id: &str, title: &str) -> String {
-    format!(
+/// `extra` 是前端用 URLSearchParams 编好的附加参数（如 provider 的 path/format），
+/// 只允许 URL 安全字符，其余一律丢弃，防止注入别的 hash 片段。
+fn editor_url(kind: &str, id: &str, title: &str, extra: &str) -> String {
+    let mut url = format!(
         "editor.html#kind={}&id={}&title={}",
         urlencode(kind),
         urlencode(id),
         urlencode(title)
-    )
+    );
+    let extra = sanitize_query(extra);
+    if !extra.is_empty() {
+        url.push('&');
+        url.push_str(&extra);
+    }
+    url
+}
+
+/// 保留已编码查询串里的合法字符（unreserved、%、=、&、+），去掉其它字符。
+fn sanitize_query(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "-_.~%=&+".contains(*c))
+        .collect()
 }
 
 /// 最小的百分号编码：只保留 RFC 3986 unreserved 字符，其余按 UTF-8 字节编码。
@@ -41,9 +56,10 @@ pub fn open_editor<R: Runtime>(
     kind: String,
     id: String,
     title: Option<String>,
+    extra: Option<String>,
 ) -> Result<(), String> {
     let title = title.unwrap_or_default();
-    let url = editor_url(&kind, &id, &title);
+    let url = editor_url(&kind, &id, &title, extra.as_deref().unwrap_or(""));
     crate::popover::hide(&app);
     if let Some(w) = app.get_webview_window(EDITOR) {
         // 已打开：换目标后重新加载页面，保证编辑器状态与新目标一致
@@ -117,13 +133,22 @@ mod tests {
     #[test]
     fn builds_hash_url() {
         assert_eq!(
-            editor_url("profile", "1a03e", "ky"),
+            editor_url("profile", "1a03e", "ky", ""),
             "editor.html#kind=profile&id=1a03e&title=ky"
         );
         assert_eq!(
-            editor_url("override", "x y", ""),
+            editor_url("override", "x y", "", ""),
             "editor.html#kind=override&id=x%20y&title="
         );
+        assert_eq!(
+            editor_url("provider", "p", "p", "path=a%2Fb&format=MrsRule"),
+            "editor.html#kind=provider&id=p&title=p&path=a%2Fb&format=MrsRule"
+        );
+    }
+
+    #[test]
+    fn extra_drops_unsafe_chars() {
+        assert_eq!(sanitize_query("a=1&b=<script>#x"), "a=1&b=scriptx");
     }
 
     #[test]

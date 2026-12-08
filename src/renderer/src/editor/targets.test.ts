@@ -47,6 +47,7 @@ describe('isReadOnly / saveHint', () => {
   it('provider 与 runtime 只读，其余可写且有提示', () => {
     expect(isReadOnly('provider')).toBe(true)
     expect(isReadOnly('runtime')).toBe(true)
+    expect(isReadOnly('override-log')).toBe(true)
     expect(isReadOnly('profile')).toBe(false)
     expect(saveHint('profile')).toContain('覆写')
   })

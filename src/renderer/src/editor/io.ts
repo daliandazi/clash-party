@@ -29,6 +29,8 @@ export async function loadContent(target: EditorTarget): Promise<string> {
       return getOverride(target.id, 'js')
     case 'override-yaml':
       return getOverride(target.id, 'yaml')
+    case 'override-log':
+      return getOverride(target.id, 'log')
     case 'rule':
       return getRuleStr(target.id)
     case 'pac': {
@@ -96,6 +98,7 @@ export async function saveContent(target: EditorTarget, content: string): Promis
     }
     case 'provider':
     case 'runtime':
+    case 'override-log':
       throw new Error('只读内容不能保存')
   }
 }

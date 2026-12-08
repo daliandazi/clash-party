@@ -1,0 +1,151 @@
+/* 流量统计页专属样式（类名加 traffic- 前缀避免与 popover.css 冲突） */
+
+.traffic-chart {
+  padding: 10px 12px 12px;
+}
+.traffic-legend {
+  display: flex;
+  gap: 16px;
+  font-size: 11px;
+  color: var(--text2);
+  margin-bottom: 8px;
+}
+.traffic-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.traffic-dot-up {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #28c76f;
+}
+.traffic-dot-down {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2997ff;
+}
+.traffic-svg {
+  display: block;
+  width: 100%;
+  height: 96px;
+}
+
+.traffic-rank {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 11px;
+  cursor: pointer;
+}
+.traffic-rank + .traffic-rank {
+  border-top: 0.5px solid var(--sep);
+}
+.traffic-rank.sel {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.traffic-rank-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.traffic-rank-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traffic-rank-total {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.traffic-rank-sub {
+  font-size: 11px;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
+
+.traffic-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+}
+.traffic-detail-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traffic-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  cursor: pointer;
+}
+.traffic-sub + .traffic-sub {
+  border-top: 0.5px solid var(--sep);
+}
+.traffic-sub.sel {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.traffic-sub-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traffic-sub-meta {
+  font-size: 10.5px;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
+.traffic-sub-total {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.traffic-proxy {
+  padding: 6px 11px 6px 20px;
+  border-top: 0.5px solid var(--sep);
+}
+.traffic-proxy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.traffic-proxy-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traffic-proxy-total {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.traffic-proxy-sub {
+  font-size: 10.5px;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.traffic-proxy-item + .traffic-proxy-item {
+  margin-top: 8px;
+}

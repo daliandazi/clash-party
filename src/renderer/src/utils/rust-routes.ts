@@ -40,7 +40,7 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   navigateMainWindow: { command: 'navigate_main_window', args: ([route]) => ({ route }) },
   openEditor: {
     command: 'open_editor',
-    args: ([kind, id, title]) => ({ kind, id, title })
+    args: ([kind, id, title, extra]) => ({ kind, id, title, extra })
   },
   closeEditor: { command: 'close_editor', args: noArgs },
   getRuleStr: { command: 'get_rule_str', args: ([id]) => ({ id }) },

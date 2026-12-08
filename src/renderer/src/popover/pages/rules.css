@@ -1,0 +1,78 @@
+/* 规则子页面样式：卡片内一行规则，左侧内容/标签，右侧命中信息 + 开关。 */
+
+.rules-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.rules-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-top: 0.5px solid var(--sep);
+  transition: opacity 0.15s;
+}
+.rules-row:first-child {
+  border-top: 0;
+}
+.rules-row--disabled {
+  opacity: 0.45;
+}
+.rules-main {
+  flex: 1;
+  min-width: 0;
+}
+.rules-payload {
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rules-tags {
+  display: flex;
+  gap: 5px;
+  margin-top: 3px;
+}
+.rules-tag {
+  font-size: 10px;
+  color: var(--text2);
+  background: var(--fill);
+  border-radius: 5px;
+  padding: 1px 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+.rules-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.rules-hit {
+  font-size: 11px;
+  color: var(--text3);
+  white-space: nowrap;
+}
+.rules-count {
+  font-size: 11px;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rules-rate {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
