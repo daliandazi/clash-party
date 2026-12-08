@@ -133,3 +133,105 @@ export const SearchBox: React.FC<{
 export const Empty: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="empty">{children}</div>
 )
+
+/** 卡片内一行文本输入：左侧标题、右侧输入框。失焦或回车时才提交，避免每个字符都写配置。 */
+export const TextField: React.FC<{
+  label: string
+  value: string
+  placeholder?: string
+  /** 密码类字段。 */
+  secret?: boolean
+  onCommit: (v: string) => void
+}> = ({ label, value, placeholder, secret, onCommit }) => {
+  const [draft, setDraft] = React.useState(value)
+  React.useEffect(() => setDraft(value), [value])
+  const commit = (): void => {
+    if (draft !== value) onCommit(draft)
+  }
+  return (
+    <label className="field">
+      <span className="lb">{label}</span>
+      <input
+        className="txt"
+        type={secret ? 'password' : 'text'}
+        value={draft}
+        placeholder={placeholder}
+        spellCheck={false}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        }}
+      />
+    </label>
+  )
+}
+
+/** 卡片内一行数字输入：失焦或回车时按上下限纠正并提交。 */
+export const NumberField: React.FC<{
+  label: string
+  value: number
+  unit?: string
+  min?: number
+  max?: number
+  onCommit: (v: number) => void
+}> = ({ label, value, unit, min, max, onCommit }) => {
+  const [draft, setDraft] = React.useState(String(value))
+  React.useEffect(() => setDraft(String(value)), [value])
+  const commit = (): void => {
+    const raw = Number.parseInt(draft, 10)
+    let next = Number.isFinite(raw) ? raw : value
+    if (typeof min === 'number') next = Math.max(next, min)
+    if (typeof max === 'number') next = Math.min(next, max)
+    setDraft(String(next))
+    if (next !== value) onCommit(next)
+  }
+  return (
+    <label className="field">
+      <span className="lb">{label}</span>
+      <span className="num">
+        <input
+          type="number"
+          inputMode="numeric"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+          }}
+        />
+        {unit ? <i>{unit}</i> : null}
+      </span>
+    </label>
+  )
+}
+
+/** 多行列表输入（每行一项）：失焦时提交去空后的列表。 */
+export const ListField: React.FC<{
+  value: string[]
+  placeholder?: string
+  onCommit: (v: string[]) => void
+}> = ({ value, placeholder, onCommit }) => {
+  const joined = value.join('\n')
+  const [draft, setDraft] = React.useState(joined)
+  React.useEffect(() => setDraft(joined), [joined])
+  return (
+    <div className="ta-wrap">
+      <textarea
+        className="ta"
+        rows={Math.min(Math.max(value.length, 2), 8)}
+        value={draft}
+        placeholder={placeholder}
+        spellCheck={false}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const next = draft
+            .split('\n')
+            .map((s) => s.trim())
+            .filter(Boolean)
+          if (next.join('\n') !== joined) onCommit(next)
+        }}
+      />
+    </div>
+  )
+}
