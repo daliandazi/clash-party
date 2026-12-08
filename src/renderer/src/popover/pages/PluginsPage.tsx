@@ -10,7 +10,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
-import { PluginConfigProvider, usePluginConfig } from '@renderer/hooks/use-plugin-config'
+import { usePluginConfig } from '@renderer/hooks/use-plugin-config'
 import {
   installPlugin,
   loginPlugin,
@@ -215,7 +215,7 @@ const InstallView: React.FC<{
   )
 }
 
-/** 插件页主体（PluginConfigProvider 内层）。 */
+/** 插件页（PluginConfigProvider 由 popover.tsx 统一提供）。 */
 const PluginsPageInner: React.FC = () => {
   const { appConfig } = useAppConfig()
   const { pluginConfig, mutatePluginConfig } = usePluginConfig()
@@ -444,11 +444,4 @@ const PluginsPageInner: React.FC = () => {
   )
 }
 
-/** 页面内自己包 PluginConfigProvider，不要求外部提供。 */
-const PluginsPage: React.FC = () => (
-  <PluginConfigProvider>
-    <PluginsPageInner />
-  </PluginConfigProvider>
-)
-
-export default PluginsPage
+export default PluginsPageInner

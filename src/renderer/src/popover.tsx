@@ -6,6 +6,8 @@ import PopoverErrorBoundary from './popover/popover-error-boundary'
 import { AppConfigProvider } from './hooks/use-app-config'
 import { ControledMihomoConfigProvider } from './hooks/use-controled-mihomo-config'
 import { ProfileConfigProvider } from './hooks/use-profile-config'
+import { OverrideConfigProvider } from './hooks/use-override-config'
+import { PluginConfigProvider } from './hooks/use-plugin-config'
 import { init } from './utils/init'
 
 const isMock = import.meta.env.DEV || new URLSearchParams(window.location.search).has('mock')
@@ -24,7 +26,11 @@ async function bootstrap(): Promise<void> {
         <AppConfigProvider>
           <ControledMihomoConfigProvider>
             <ProfileConfigProvider>
-              <PopoverApp />
+              <OverrideConfigProvider>
+                <PluginConfigProvider>
+                  <PopoverApp />
+                </PluginConfigProvider>
+              </OverrideConfigProvider>
             </ProfileConfigProvider>
           </ControledMihomoConfigProvider>
         </AppConfigProvider>

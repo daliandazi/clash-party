@@ -87,6 +87,7 @@ const NetworkPage: React.FC = () => {
       try {
         const data = await fetchIPInfo(IP_ENDPOINTS[target])
         if (current !== fetchIdRef.current) return
+        if (!data || typeof data !== 'object') throw new Error('获取 IP 信息失败')
         setIpInfo(parseProvider(target, data as Record<string, unknown>))
       } catch (e) {
         if (current !== fetchIdRef.current) return
@@ -134,7 +135,9 @@ const NetworkPage: React.FC = () => {
     await Promise.all(
       list.map(async (t) => {
         try {
-          const latency = await measureLatency(t.url)
+          const raw = await measureLatency(t.url)
+          // 后端返回毫秒数，超时 / 失败为 null
+          const latency = typeof raw === 'number' && Number.isFinite(raw) ? raw : null
           setLatencyResults((prev) => ({
             ...prev,
             [t.url]: { latency, status: latency !== null ? 'success' : 'error' }

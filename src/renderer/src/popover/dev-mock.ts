@@ -194,6 +194,34 @@ async function mockInvoke<T>(command: string, args?: unknown): Promise<T> {
       return undefined as T
     case 'mihomo_groups_compact_cmd':
       return structuredClone(groups()) as T
+    case 'get_override_config':
+      return {
+        items: [
+          { id: 'ov-1', name: '去广告规则', type: 'local', ext: 'yaml', global: true },
+          {
+            id: 'ov-2',
+            name: '分流脚本',
+            type: 'remote',
+            ext: 'js',
+            url: 'https://example.com/a.js',
+            updated: now - 3600 * 1000
+          }
+        ]
+      } as T
+    case 'fetch_ip_info_cmd':
+      return {
+        ip: '203.0.113.8',
+        country: 'Japan',
+        country_code: 'JP',
+        city: 'Tokyo',
+        organization: 'Example ISP',
+        asn: 64500,
+        timezone: 'Asia/Tokyo'
+      } as T
+    case 'measure_latency_cmd':
+      return (60 + Math.round(Math.random() * 80)) as T
+    case 'get_plugin_config':
+      return { items: [] } as T
     case 'get_auto_proxy_switch_state_cmd':
       return structuredClone(autoSwitchState) as T
     case 'restart_auto_proxy_switch_cmd':
