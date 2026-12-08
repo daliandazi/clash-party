@@ -12,12 +12,10 @@ import { on as ipcOn, removeListener as ipcRemoveListener } from '@renderer/util
 import { platform } from '@renderer/utils/init'
 import { hasMacOverlayTitleBar } from '@renderer/utils/desktop-behavior'
 import type { TitleBarOverlayOptions } from './types/runtime'
-import { useTrafficLogger } from '@renderer/hooks/use-traffic-logger'
 import { createTourDriver, getDriver, startTourIfNeeded } from '@renderer/utils/tour'
 import { hasPendingPluginFile, subscribePluginFile } from '@renderer/utils/plugin-file-open'
 import 'driver.js/dist/driver.css'
 import { useTranslation } from 'react-i18next'
-import { DEFAULT_ENABLE_TRAFFIC_LOGGER } from '../../shared/appConfig'
 import { getSiderCardByPath } from './utils/sider'
 import { markInitialContentPartReady } from './utils/startup'
 import { syncWindowTheme } from './utils/liquid-glass'
@@ -47,7 +45,6 @@ const App: React.FC = () => {
   const { appConfig, patchAppConfig } = useAppConfig()
   const hasAppConfig = Boolean(appConfig)
   const {
-    enableTrafficLogger = DEFAULT_ENABLE_TRAFFIC_LOGGER,
     appTheme = 'system',
     customTheme,
     useWindowFrame = false,
@@ -56,7 +53,6 @@ const App: React.FC = () => {
     rememberSelectedSiderCard = false,
     disableAnimations = false
   } = appConfig || {}
-  useTrafficLogger(enableTrafficLogger)
   const narrowWidth = platform === 'darwin' ? 70 : 60
   const [siderWidthValue, setSiderWidthValue] = useState(siderWidth)
   const siderWidthValueRef = useRef(siderWidthValue)

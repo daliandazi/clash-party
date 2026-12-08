@@ -1,6 +1,6 @@
 /**
  * 流量统计子页面：时间范围 / 维度切换、总览、SVG 趋势图、排行与逐级明细、清空。
- * 数据从 IndexedDB（db.ts + dataUsage.ts）读取；写入由主代理挂载的 useTrafficLogger 负责。
+ * 数据由 Rust 常驻记录（traffic_stats.rs），经 db.ts / dataUsage.ts 读取汇总。
  * 总览用 SWR refreshInterval 轮询：页面卸载自动停止，文档隐藏时也不会发请求。
  */
 import './traffic.css'

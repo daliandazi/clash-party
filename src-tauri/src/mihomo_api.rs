@@ -1452,6 +1452,12 @@ async fn connect_stream(kind: &StreamKind) -> Result<(), String> {
                         if matches!(kind2, StreamKind::Traffic) {
                             emit_traffic_tooltip(&t);
                         }
+                        // 流量统计常驻：每次连接快照都记增量（与界面是否可见无关）
+                        if matches!(kind2, StreamKind::Connections)
+                            && let Ok(json) = serde_json::from_str::<Value>(&t)
+                        {
+                            crate::traffic_stats::on_connections(&json);
+                        }
                     }
                     Ok(Message::Close(_)) => break,
                     Ok(_) => {}

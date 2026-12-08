@@ -155,6 +155,8 @@ pub async fn patch_app_config_impl<R: Runtime>(
         crate::core_log::set_global_max_log_file_size_mb(mb as f64);
     }
     crate::core_log::set_core_log_disabled(next["disableCoreLog"] == Value::Bool(true));
+    // 流量统计开关（缺省开启，与 template.rs 一致）
+    crate::traffic_stats::set_enabled(next["enableTrafficLogger"] != Value::Bool(false));
     emit_app_config_updated(app);
     Ok(())
 }

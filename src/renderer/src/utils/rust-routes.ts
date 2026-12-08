@@ -43,6 +43,8 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
     args: ([kind, id, title, extra]) => ({ kind, id, title, extra })
   },
   closeEditor: { command: 'close_editor', args: noArgs },
+  queryTraffic: { command: 'query_traffic', args: ([start, end]) => ({ start, end }) },
+  clearTraffic: { command: 'clear_traffic', args: noArgs },
   getRuleStr: { command: 'get_rule_str', args: ([id]) => ({ id }) },
   setRuleStr: { command: 'set_rule_str', args: ([id, str]) => ({ id, str }) },
   getOverride: { command: 'get_override', args: ([id, ext]) => ({ id, ext }) },

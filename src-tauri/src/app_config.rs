@@ -47,6 +47,7 @@ pub struct AppConfig {
     pub disable_tray: Option<bool>,
     pub use_dock_icon: Option<bool>,
     pub show_floating_window: Option<bool>,
+    pub enable_traffic_logger: Option<bool>,
     pub custom_tray_icon: Option<String>,
     pub custom_tray_icons: CustomTrayIcons,
     pub show_window_shortcut: Option<String>,
@@ -117,6 +118,11 @@ impl AppConfig {
     }
 
     /// 启动时显示悬浮窗会读取。
+    /// 流量统计开关，缺省开启（与 template.rs 一致）。
+    pub fn enable_traffic_logger(&self) -> bool {
+        self.enable_traffic_logger.unwrap_or(true)
+    }
+
     pub fn show_floating_window(&self) -> bool {
         self.show_floating_window.unwrap_or(false)
     }
@@ -183,6 +189,7 @@ struct RawAppConfig {
     disable_tray: Option<bool>,
     use_dock_icon: Option<bool>,
     show_floating_window: Option<bool>,
+    enable_traffic_logger: Option<bool>,
     custom_tray_icon: Option<String>,
     custom_tray_icons: RawCustomTrayIcons,
     show_window_shortcut: Option<String>,
@@ -235,6 +242,7 @@ impl From<RawAppConfig> for AppConfig {
             disable_tray: raw.disable_tray,
             use_dock_icon: raw.use_dock_icon,
             show_floating_window: raw.show_floating_window,
+            enable_traffic_logger: raw.enable_traffic_logger,
             custom_tray_icon: raw.custom_tray_icon,
             custom_tray_icons: CustomTrayIcons {
                 off: raw.custom_tray_icons.off,

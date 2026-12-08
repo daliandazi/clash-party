@@ -48,6 +48,7 @@ mod system_handlers;
 mod template;
 mod theme;
 mod timers;
+mod traffic_stats;
 mod tray;
 mod updater;
 mod yaml;
@@ -125,6 +126,8 @@ pub fn run() {
             popover::hide_popover,
             editor::open_editor,
             editor::close_editor,
+            traffic_stats::query_traffic,
+            traffic_stats::clear_traffic,
             files::get_rule_str,
             files::set_rule_str,
             files::get_override,
@@ -298,6 +301,9 @@ pub fn run() {
             // 读回上次的测速结果（首次打开弹窗就能看到延迟）
             if let Ok(dir) = paths::data_dir(&app_handle) {
                 delay_cache::init(&dir);
+                // 流量统计在 Rust 里常驻记录，界面开不开都记（缺省开启）
+                let cfg = crate::app_config::read_app_config(&paths::app_config_path(&dir));
+                traffic_stats::init(&dir, cfg.enable_traffic_logger());
             }
             // 必须在托盘等读取配置之前：Electron 版配置较新时导入
             crate::init::import_electron_config_if_newer(&app_handle);
@@ -427,6 +433,8 @@ pub fn run() {
                 return;
             }
             if let tauri::RunEvent::Exit = event {
+                // 先把还在内存里的流量统计写盘（几 KB，同步写）
+                crate::traffic_stats::flush_now();
                 // 兜底：退出清理无论卡在哪（2026-12-04 实测点退出后主线程永久阻塞），
                 // 3 秒后强制停内核并结束进程，保证「退出」一定能退出。
                 std::thread::spawn(|| {

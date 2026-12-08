@@ -178,6 +178,8 @@ export interface IpcApi {
   navigateMainWindow: (route: string) => Promise<void>
   openEditor: (kind: string, id: string, title?: string, extra?: string) => Promise<void>
   closeEditor: () => Promise<void>
+  queryTraffic: (start: number, end: number) => Promise<import('./db').DataUsageLog[]>
+  clearTraffic: () => Promise<void>
 }
 
 // 使用 Proxy 自动生成 IPC 调用
@@ -330,7 +332,9 @@ export const IPC_API_CHANNELS: readonly string[] = [
   'quitApp',
   'navigateMainWindow',
   'openEditor',
-  'closeEditor'
+  'closeEditor',
+  'queryTraffic',
+  'clearTraffic'
 ]
 
 // 导出所有 IPC 方法
@@ -488,7 +492,9 @@ export const {
   quitApp,
   navigateMainWindow,
   openEditor,
-  closeEditor
+  closeEditor,
+  queryTraffic,
+  clearTraffic
 } = ipc
 
 // platform 需要重命名导出
