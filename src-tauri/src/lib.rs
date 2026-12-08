@@ -15,6 +15,7 @@ mod core_manager;
 mod core_process;
 mod delay_cache;
 mod dns;
+mod editor;
 mod events;
 mod factory;
 mod files;
@@ -122,6 +123,8 @@ pub fn run() {
             system::open_data_file,
             glass::liquid_glass_enabled,
             popover::hide_popover,
+            editor::open_editor,
+            editor::close_editor,
             files::get_rule_str,
             files::set_rule_str,
             files::get_override,

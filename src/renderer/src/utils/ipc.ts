@@ -176,6 +176,8 @@ export interface IpcApi {
   relaunchApp: () => Promise<void>
   quitApp: () => Promise<void>
   navigateMainWindow: (route: string) => Promise<void>
+  openEditor: (kind: string, id: string, title?: string) => Promise<void>
+  closeEditor: () => Promise<void>
 }
 
 // 使用 Proxy 自动生成 IPC 调用
@@ -326,7 +328,9 @@ export const IPC_API_CHANNELS: readonly string[] = [
   'getImageDataURL',
   'relaunchApp',
   'quitApp',
-  'navigateMainWindow'
+  'navigateMainWindow',
+  'openEditor',
+  'closeEditor'
 ]
 
 // 导出所有 IPC 方法
@@ -482,7 +486,9 @@ export const {
   getImageDataURL,
   relaunchApp,
   quitApp,
-  navigateMainWindow
+  navigateMainWindow,
+  openEditor,
+  closeEditor
 } = ipc
 
 // platform 需要重命名导出

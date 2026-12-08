@@ -38,6 +38,11 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   relaunchApp: { command: 'relaunch_app', args: noArgs },
   quitApp: { command: 'quit_app', args: noArgs },
   navigateMainWindow: { command: 'navigate_main_window', args: ([route]) => ({ route }) },
+  openEditor: {
+    command: 'open_editor',
+    args: ([kind, id, title]) => ({ kind, id, title })
+  },
+  closeEditor: { command: 'close_editor', args: noArgs },
   getRuleStr: { command: 'get_rule_str', args: ([id]) => ({ id }) },
   setRuleStr: { command: 'set_rule_str', args: ([id, str]) => ({ id, str }) },
   getOverride: { command: 'get_override', args: ([id, ext]) => ({ id, ext }) },

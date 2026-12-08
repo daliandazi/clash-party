@@ -44,7 +44,8 @@ export default defineConfig({
       input: {
         index: resolve('src/renderer/index.html'),
         floating: resolve('src/renderer/floating.html'),
-        popover: resolve('src/renderer/popover.html')
+        popover: resolve('src/renderer/popover.html'),
+        editor: resolve('src/renderer/editor.html')
       }
     }
   },
