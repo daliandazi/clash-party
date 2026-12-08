@@ -171,14 +171,11 @@ pub async fn import_themes<R: Runtime>(
     Ok(())
 }
 
-/// `applyTheme`：读主题 css 并注入 main + floating 两个 webview。
+/// `applyTheme`：读主题 css 并注入托盘弹窗（旧主窗口 / 悬浮窗已删除）。
 pub async fn apply_theme<R: Runtime>(app: &AppHandle<R>, theme: String) -> Result<(), String> {
     let dir = crate::paths::data_dir(app)?.join("themes");
     let css = read_theme_file(&dir, &theme)?;
-    if let Some(w) = app.get_webview_window("main") {
-        inject_css(&w, &css);
-    }
-    if let Some(w) = app.get_webview_window("floating") {
+    if let Some(w) = app.get_webview_window("popover") {
         inject_css(&w, &css);
     }
     Ok(())

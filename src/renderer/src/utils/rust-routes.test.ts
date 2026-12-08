@@ -19,10 +19,6 @@ describe('resolveRustRoute', () => {
       command: 'open_data_file',
       args: { kind: 'override', id: 'abc', ext: 'js' }
     })
-    expect(resolveRustRoute('setAlwaysOnTop', [true])).toEqual({
-      command: 'set_always_on_top',
-      args: { onTop: true }
-    })
   })
 
   it('omits optional args that the caller did not pass', () => {
@@ -30,9 +26,9 @@ describe('resolveRustRoute', () => {
       command: 'pick_files',
       args: { ext: ['css'], title: undefined, filterName: undefined }
     })
-    expect(resolveRustRoute('triggerMainWindow', [])).toEqual({
-      command: 'trigger_main_window',
-      args: { force: undefined }
+    expect(resolveRustRoute('openEditor', ['pac', 'pac'])).toEqual({
+      command: 'open_editor',
+      args: { kind: 'pac', id: 'pac', title: undefined, extra: undefined }
     })
   })
 
@@ -40,10 +36,8 @@ describe('resolveRustRoute', () => {
     for (const [channel, command] of [
       ['getVersion', 'get_version'],
       ['platform', 'get_platform'],
-      ['showMainWindow', 'show_main_window'],
-      ['closeMainWindow', 'hide_main_window'],
-      ['isAlwaysOnTop', 'is_always_on_top'],
-      ['openDevTools', 'open_devtools'],
+      ['closeEditor', 'close_editor'],
+      ['clearTraffic', 'clear_traffic'],
       ['relaunchApp', 'relaunch_app'],
       ['quitApp', 'quit_app']
     ]) {
@@ -129,22 +123,10 @@ describe('resolveRustRoute', () => {
     })
   })
 
-  it('maps phase 3b shortcut and floating window channels', () => {
+  it('maps phase 3b shortcut channel', () => {
     expect(resolveRustRoute('registerShortcut', ['old', 'new', 'showWindowShortcut'])).toEqual({
       command: 'register_shortcut',
       args: { oldShortcut: 'old', newShortcut: 'new', action: 'showWindowShortcut' }
-    })
-    expect(resolveRustRoute('showFloatingWindow', [])).toEqual({
-      command: 'show_floating_window',
-      args: {}
-    })
-    expect(resolveRustRoute('closeFloatingWindow', [])).toEqual({
-      command: 'close_floating_window',
-      args: {}
-    })
-    expect(resolveRustRoute('showContextMenu', [])).toEqual({
-      command: 'show_context_menu',
-      args: {}
     })
   })
 

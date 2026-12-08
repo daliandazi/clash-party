@@ -8,10 +8,21 @@ import type { SubPageId } from '../nav'
 const PAGES: Record<SubPageId, React.LazyExoticComponent<React.FC>> = {
   connections: lazy(() => import('./ConnectionsPage')),
   logs: lazy(() => import('./LogsPage')),
+  traffic: lazy(() => import('./TrafficPage')),
+  network: lazy(() => import('./NetworkPage')),
   proxies: lazy(() => import('./ProxiesPage')),
   autoswitch: lazy(() => import('./AutoSwitchPage')),
+  rules: lazy(() => import('./RulesPage')),
+  profiles: lazy(() => import('./ProfilesPage')),
+  overrides: lazy(() => import('./OverridesPage')),
+  resources: lazy(() => import('./ResourcesPage')),
+  plugins: lazy(() => import('./PluginsPage')),
   general: lazy(() => import('./GeneralPage')),
+  shortcuts: lazy(() => import('./ShortcutsPage')),
+  backup: lazy(() => import('./BackupPage')),
   mihomo: lazy(() => import('./MihomoPage')),
+  sysproxy: lazy(() => import('./SysproxyPage')),
+  tun: lazy(() => import('./TunPage')),
   dns: lazy(() => import('./DnsPage')),
   sniffer: lazy(() => import('./SnifferPage'))
 }

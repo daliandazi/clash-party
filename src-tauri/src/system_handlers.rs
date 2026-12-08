@@ -31,14 +31,14 @@ pub async fn change_language<R: Runtime>(app: &AppHandle<R>, lng: String) -> Res
     Ok(())
 }
 
-/// `setNativeTheme`：设置主窗口与悬浮窗的主题（system → None）。
+/// `setNativeTheme`：设置托盘弹窗与编辑器窗口的主题（system → None）。
 pub fn set_native_theme<R: Runtime>(app: &AppHandle<R>, theme: String) {
     let tauri_theme = match theme.as_str() {
         "light" => Some(Theme::Light),
         "dark" => Some(Theme::Dark),
         _ => None,
     };
-    for label in ["main", "floating"] {
+    for label in ["popover", "editor"] {
         if let Some(w) = app.get_webview_window(label) {
             let _ = w.set_theme(tauri_theme);
         }

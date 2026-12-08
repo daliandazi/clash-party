@@ -1,0 +1,138 @@
+/* 插件子页面样式：插件卡片 + 安装二级视图。类名统一加 plugin- 前缀，避免污染全局。 */
+
+/* 插件列表卡片：卡片内再嵌一张设置卡（card），间距用外部 padding 控制 */
+.plugin-card {
+  padding: 0 0 10px;
+}
+.plugin-card + .plugin-card {
+  border-top: 0.5px solid var(--sep);
+  padding-top: 10px;
+}
+
+.plugin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 6px;
+}
+.plugin-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plugin-status {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.plugin-status.needs-login {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.plugin-status.active {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+}
+.plugin-status.needs-reauth {
+  color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 14%, transparent);
+}
+
+.plugin-login {
+  padding: 0 4px 4px;
+  font-size: 11px;
+  color: var(--text3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plugin-tip {
+  padding: 0 4px 6px;
+  font-size: 11px;
+  color: var(--accent);
+}
+.plugin-tip.warn {
+  color: var(--orange);
+}
+
+.plugin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 4px 8px;
+}
+.plugin-actions .mini-btn.danger {
+  color: var(--red);
+}
+
+/* 二级视图顶部返回按钮（和 nav.tsx 的 .back 视觉一致） */
+.plugin-back {
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 0 10px;
+}
+
+/* 文件选择行 */
+.plugin-file-row {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+}
+.plugin-file-hidden {
+  display: none;
+}
+.plugin-file-btn {
+  flex: 1;
+  height: 32px;
+  border-radius: 9px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  color: var(--accent);
+  background: var(--fill);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plugin-file-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 底部按钮：取消 / 下一步 / 安装 */
+.plugin-install-actions {
+  display: flex;
+  gap: 8px;
+  margin: 14px 2px 0;
+}
+.plugin-btn {
+  flex: 1;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.plugin-btn.primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: none;
+}
+.plugin-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

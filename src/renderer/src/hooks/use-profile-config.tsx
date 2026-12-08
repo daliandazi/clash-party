@@ -1,5 +1,4 @@
 import React, { ReactNode, useCallback, useRef } from 'react'
-import { useTranslation } from 'react-i18next'
 import { showError } from '@renderer/utils/error-display'
 import {
   addProfileItem as add,
@@ -40,7 +39,6 @@ export const ProfileConfigProvider: React.FC<{ children: ReactNode }> = ({ child
 
 const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { config, mutate } = useConfig()
-  const { t } = useTranslation()
   const targetProfileId = useRef<string | null>(null)
   const pendingTask = useRef<Promise<void> | null>(null)
 
@@ -50,7 +48,7 @@ const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ childr
         try {
           await action()
         } catch (e) {
-          await showError(e, t(errorKey))
+          await showError(e, errorKey)
         } finally {
           mutate()
           if (updateTray) {
@@ -58,7 +56,7 @@ const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ childr
           }
         }
       },
-    [mutate, t]
+    [mutate]
   )
 
   const setProfileConfig = useCallback(
@@ -99,14 +97,14 @@ const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ childr
         if (errorMsg.includes('reply was never sent')) {
           setTimeout(() => mutate(), 1000)
         } else {
-          await showError(errorMsg, t('common.error.switchProfileFailed'))
+          await showError(errorMsg, 'common.error.switchProfileFailed')
           mutate()
         }
       } finally {
         pendingTask.current = null
       }
     }
-  }, [mutate, t])
+  }, [mutate])
 
   const changeCurrentProfile = useCallback(
     async (id: string) => {

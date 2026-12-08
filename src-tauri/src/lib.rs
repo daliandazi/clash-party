@@ -19,7 +19,6 @@ mod editor;
 mod events;
 mod factory;
 mod files;
-mod floating;
 mod fsutil;
 mod gist;
 mod github;
@@ -52,8 +51,6 @@ mod traffic_stats;
 mod tray;
 mod updater;
 mod yaml;
-
-use tauri::Manager;
 
 /// 退出清理的最长时间，超过就强制结束进程。
 const EXIT_WATCHDOG: std::time::Duration = std::time::Duration::from_secs(3);
@@ -93,7 +90,8 @@ pub fn run() {
     let builder = tauri::Builder::default()
         // single-instance 必须最先注册
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            commands::show_main(app);
+            // 再次启动 App：在托盘图标下打开弹窗
+            tray::show_popover(app);
             // 打开 .cpx 文件（open-file / second-instance）→ 向渲染层发 openPluginFile 事件。
             let app_handle = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -108,15 +106,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
-            commands::show_main_window,
-            commands::hide_main_window,
-            commands::trigger_main_window,
-            commands::set_always_on_top,
-            commands::is_always_on_top,
-            commands::open_devtools,
             commands::relaunch_app,
             commands::quit_app,
-            commands::navigate_main_window,
             system::get_version,
             system::get_platform,
             system::read_text_file,
@@ -125,6 +116,7 @@ pub fn run() {
             glass::liquid_glass_enabled,
             popover::hide_popover,
             editor::open_editor,
+            system::open_url,
             editor::close_editor,
             traffic_stats::query_traffic,
             traffic_stats::clear_traffic,
@@ -147,11 +139,6 @@ pub fn run() {
             tray::update_tray_menu,
             tray::copy_env,
             shortcut::register_shortcut,
-            floating::show_floating_window,
-            floating::close_floating_window,
-            floating::trigger_floating_window,
-            floating::show_context_menu,
-            floating::update_floating_window,
             sysproxy::trigger_sys_proxy_checked,
             config::app::get_app_config,
             config::app::patch_app_config,
@@ -280,16 +267,6 @@ pub fn run() {
             events::set_stream_subscription,
             delay_cache::get_delay_history,
         ])
-        .on_window_event(|window, event| {
-            // 关闭主窗口：真正销毁（不再只是隐藏），释放 WebView 进程的内存；
-            // 托盘弹窗是常驻界面，需要时主窗口按需重建
-            if let tauri::WindowEvent::CloseRequested { .. } = event
-                && window.label() == "main"
-            {
-                crate::events::set_window_visible("main", false);
-                commands::hide_dock_if_configured(window.app_handle());
-            }
-        })
         .setup(|app| {
             let app_handle = app.handle().clone();
             events::set_app_handle(&app_handle);
@@ -394,13 +371,10 @@ pub fn run() {
                 }
             });
 
-            // 启动时注册全局快捷键，并按 showFloatingWindow 决定是否显示悬浮窗。
+            // 启动时注册全局快捷键。
             let app_for_shortcuts = app_handle.clone();
             tauri::async_runtime::spawn(async move {
-                shortcut::init_shortcuts(app_for_shortcuts.clone()).await;
-                if show_floating_at_startup(&app_for_shortcuts) {
-                    floating::show_floating_window(app_for_shortcuts);
-                }
+                shortcut::init_shortcuts(app_for_shortcuts).await;
             });
 
             // 阶段 4b：Rust 开启 SSID 监听（Node 的 init() 不再被 Tauri 调用）。
@@ -475,16 +449,6 @@ pub fn run() {
                 });
             }
         });
-}
-
-/// 启动时 `showFloatingWindow == true` 则显示悬浮窗。
-fn show_floating_at_startup<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    match paths::data_dir(app) {
-        Ok(dir) => {
-            app_config::read_app_config(&paths::app_config_path(&dir)).show_floating_window()
-        }
-        Err(_) => false,
-    }
 }
 
 #[cfg(test)]

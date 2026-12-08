@@ -5,7 +5,25 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react'
 
 export type SubPageId =
-  'connections' | 'logs' | 'proxies' | 'autoswitch' | 'general' | 'mihomo' | 'dns' | 'sniffer'
+  | 'connections'
+  | 'logs'
+  | 'traffic'
+  | 'network'
+  | 'proxies'
+  | 'autoswitch'
+  | 'rules'
+  | 'profiles'
+  | 'overrides'
+  | 'resources'
+  | 'plugins'
+  | 'general'
+  | 'shortcuts'
+  | 'backup'
+  | 'mihomo'
+  | 'sysproxy'
+  | 'tun'
+  | 'dns'
+  | 'sniffer'
 
 interface NavValue {
   page: SubPageId | null
@@ -53,7 +71,7 @@ export const SubPage: React.FC<{
               strokeLinejoin="round"
             />
           </svg>
-          设置
+          返回
         </button>
         <div className="sub-title">{title}</div>
         <div className="sub-action">{action}</div>

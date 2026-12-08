@@ -1,5 +1,4 @@
 import React, { ReactNode, useCallback } from 'react'
-import { useTranslation } from 'react-i18next'
 import { showError } from '@renderer/utils/error-display'
 import {
   getOverrideConfig,
@@ -37,19 +36,18 @@ export const OverrideConfigProvider: React.FC<{ children: ReactNode }> = ({ chil
 
 const OverrideConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { config, mutate } = useConfig()
-  const { t } = useTranslation()
 
   const withErrorHandling = useCallback(
     (action: () => Promise<void>, errorKey: string) => async () => {
       try {
         await action()
       } catch (e) {
-        await showError(e, t(errorKey))
+        await showError(e, errorKey)
       } finally {
         mutate()
       }
     },
-    [mutate, t]
+    [mutate]
   )
 
   const setOverrideConfig = useCallback(

@@ -1,0 +1,91 @@
+/* 覆写子页面样式：导入表单、新建按钮、列表行内操作、编辑信息二级视图。 */
+
+.override-add {
+  padding: 8px 12px 10px;
+}
+.override-add .search {
+  margin-bottom: 8px;
+}
+.override-add-actions {
+  display: flex;
+  gap: 6px;
+}
+.override-add-actions button {
+  flex: 1;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.override-add-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.override-new-actions {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 10px;
+}
+.override-new-actions button {
+  flex: 1;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.override-item {
+  border-top: 0.5px solid var(--sep);
+}
+.override-item:first-child {
+  border-top: 0;
+}
+.override-item .cell {
+  border-top: 0;
+}
+.override-item-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 0 11px 9px;
+}
+.override-item-controls .link-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.override-item-controls .mini-icon {
+  color: var(--text2);
+}
+
+.override-edit-back {
+  padding: 0 12px 4px;
+}
+.override-edit-back .back {
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 4px 4px 0;
+}
+
+.override-save {
+  margin-top: 12px;
+  width: 100%;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}

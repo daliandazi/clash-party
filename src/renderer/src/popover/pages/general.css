@@ -1,0 +1,47 @@
+/* 通用设置子页面：GitHub 代理下拉、SSID → 订阅映射编辑。类名加 general- 前缀避免污染其他页面。 */
+
+.general-select {
+  min-width: 128px;
+  max-width: 150px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+  appearance: auto;
+}
+
+.general-ssid-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px 10px;
+}
+
+.general-ssid-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.general-ssid-row .txt {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.general-ssid-row .general-select {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}

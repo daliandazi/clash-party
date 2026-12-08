@@ -146,15 +146,6 @@ export interface IpcApi {
   closeTrayIcon: () => Promise<void>
   updateTrayIcon: () => Promise<void>
   // Window
-  showMainWindow: () => Promise<void>
-  closeMainWindow: () => Promise<void>
-  triggerMainWindow: () => Promise<void>
-  showFloatingWindow: () => Promise<void>
-  closeFloatingWindow: () => Promise<void>
-  showContextMenu: () => Promise<void>
-  setAlwaysOnTop: (alwaysOnTop: boolean) => Promise<void>
-  isAlwaysOnTop: () => Promise<boolean>
-  openDevTools: () => Promise<void>
   createHeapSnapshot: () => Promise<void>
   // Shortcut
   registerShortcut: (oldShortcut: string, newShortcut: string, action: string) => Promise<boolean>
@@ -175,9 +166,9 @@ export interface IpcApi {
   getImageDataURL: (url: string) => Promise<string>
   relaunchApp: () => Promise<void>
   quitApp: () => Promise<void>
-  navigateMainWindow: (route: string) => Promise<void>
   openEditor: (kind: string, id: string, title?: string, extra?: string) => Promise<void>
   closeEditor: () => Promise<void>
+  openUrl: (url: string) => Promise<void>
   queryTraffic: (start: number, end: number) => Promise<import('./db').DataUsageLog[]>
   clearTraffic: () => Promise<void>
 }
@@ -304,15 +295,6 @@ export const IPC_API_CHANNELS: readonly string[] = [
   'showTrayIcon',
   'closeTrayIcon',
   'updateTrayIcon',
-  'showMainWindow',
-  'closeMainWindow',
-  'triggerMainWindow',
-  'showFloatingWindow',
-  'closeFloatingWindow',
-  'showContextMenu',
-  'setAlwaysOnTop',
-  'isAlwaysOnTop',
-  'openDevTools',
   'createHeapSnapshot',
   'registerShortcut',
   'getPluginConfig',
@@ -330,9 +312,9 @@ export const IPC_API_CHANNELS: readonly string[] = [
   'getImageDataURL',
   'relaunchApp',
   'quitApp',
-  'navigateMainWindow',
   'openEditor',
   'closeEditor',
+  'openUrl',
   'queryTraffic',
   'clearTraffic'
 ]
@@ -461,15 +443,6 @@ export const {
   closeTrayIcon,
   updateTrayIcon,
   // Window
-  showMainWindow,
-  closeMainWindow,
-  triggerMainWindow,
-  showFloatingWindow,
-  closeFloatingWindow,
-  showContextMenu,
-  setAlwaysOnTop,
-  isAlwaysOnTop,
-  openDevTools,
   createHeapSnapshot,
   // Shortcut
   registerShortcut,
@@ -490,9 +463,9 @@ export const {
   getImageDataURL,
   relaunchApp,
   quitApp,
-  navigateMainWindow,
   openEditor,
   closeEditor,
+  openUrl,
   queryTraffic,
   clearTraffic
 } = ipc

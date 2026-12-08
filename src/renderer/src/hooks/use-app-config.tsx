@@ -1,5 +1,4 @@
 import React, { ReactNode, useCallback } from 'react'
-import { useTranslation } from 'react-i18next'
 import { showError } from '@renderer/utils/error-display'
 import { getAppConfig, patchAppConfig as patch } from '@renderer/utils/ipc'
 import { createConfigContext } from './create-config-context'
@@ -26,19 +25,18 @@ export const AppConfigProvider: React.FC<{ children: ReactNode }> = ({ children 
 
 const AppConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { config, mutate } = useConfig()
-  const { t } = useTranslation()
 
   const patchAppConfig = useCallback(
     async (value: Partial<IAppConfig>): Promise<void> => {
       try {
         await patch(value)
       } catch (e) {
-        await showError(e, t('common.error.updateAppConfigFailed'))
+        await showError(e, 'common.error.updateAppConfigFailed')
       } finally {
         mutate()
       }
     },
-    [mutate, t]
+    [mutate]
   )
 
   return (

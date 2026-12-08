@@ -123,10 +123,6 @@ impl AppConfig {
         self.enable_traffic_logger.unwrap_or(true)
     }
 
-    pub fn show_floating_window(&self) -> bool {
-        self.show_floating_window.unwrap_or(false)
-    }
-
     pub fn custom_tray_icon(&self) -> Option<&str> {
         self.custom_tray_icon.as_deref().filter(|s| !s.is_empty())
     }

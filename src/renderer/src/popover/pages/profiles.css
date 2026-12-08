@@ -1,0 +1,168 @@
+/* 订阅管理子页面样式。类名加 profiles- 前缀，避免污染其他页面。 */
+
+.profiles-back {
+  padding: 2px 0 6px;
+}
+.profiles-back .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 4px 4px 0;
+}
+
+.profile-item {
+  border-top: 0.5px solid var(--sep);
+  padding: 10px 0;
+}
+.profile-item:first-child {
+  border-top: 0;
+}
+.profile-item-head {
+  display: flex;
+  align-items: center;
+}
+.profile-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+.profile-tile {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+.profile-name {
+  flex: 1;
+  min-width: 0;
+}
+.profile-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.profile-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.profile-meta {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile-check {
+  width: 16px;
+  display: flex;
+  justify-content: center;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.profile-check svg {
+  width: 14px;
+  height: 14px;
+  stroke: var(--accent);
+  fill: none;
+  stroke-width: 3.2;
+}
+.profile-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-left: 42px;
+}
+.profile-action {
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.profile-action.danger {
+  color: var(--red);
+}
+.profile-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 插件项 */
+.plugin-item {
+  border-top: 0.5px solid var(--sep);
+}
+.plugin-item:first-child {
+  border-top: 0;
+}
+.plugin-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 10px 48px;
+}
+
+/* 编辑 / 导入二级视图里的间隔提示 */
+.profiles-hint {
+  padding: 0 14px 8px;
+  font-size: 11px;
+  color: var(--text3);
+  line-height: 1.45;
+}
+.profiles-hint.invalid {
+  color: var(--red);
+}
+
+/* 二维码视图 */
+.profiles-qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-top: 12px;
+}
+.profiles-qr {
+  padding: 12px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+}
+.profiles-qr-url {
+  width: 100%;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text2);
+  word-break: break-all;
+  user-select: text;
+  -webkit-user-select: text;
+}

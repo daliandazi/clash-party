@@ -1,5 +1,4 @@
 import React, { createContext, useContext, ReactNode, useCallback, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
 import { showError } from '@renderer/utils/error-display'
 import useSWR, { KeyedMutator } from 'swr'
 import { on as ipcOn, removeListener as ipcRemoveListener, send as ipcSend } from '../utils/bridge'
@@ -57,18 +56,16 @@ export function useConfigAction<T>(
   action: () => Promise<void>,
   options: ActionOptions
 ): () => Promise<void> {
-  const { t } = useTranslation()
-
   return useCallback(async () => {
     try {
       await action()
     } catch (e) {
-      await showError(e, t(options.errorKey))
+      await showError(e, options.errorKey)
     } finally {
       mutate()
       if (options.updateTray) {
         ipcSend('updateTrayMenu')
       }
     }
-  }, [mutate, action, t, options.errorKey, options.updateTray])
+  }, [mutate, action, options.errorKey, options.updateTray])
 }

@@ -8,6 +8,7 @@ import {
   getAppConfig,
   getFileStr,
   getOverride,
+  getProfileConfig,
   getProfileStr,
   getRuleStr,
   getRuntimeConfig,
@@ -19,7 +20,7 @@ import {
   setRuleStr,
   triggerSysProxy
 } from '@renderer/utils/ipc'
-import { DEFAULT_PAC_SCRIPT, type EditorTarget } from './targets'
+import { DEFAULT_PAC_SCRIPT, RULE_TEMPLATE, type EditorTarget } from './targets'
 
 export async function loadContent(target: EditorTarget): Promise<string> {
   switch (target.kind) {
@@ -32,7 +33,8 @@ export async function loadContent(target: EditorTarget): Promise<string> {
     case 'override-log':
       return getOverride(target.id, 'log')
     case 'rule':
-      return getRuleStr(target.id)
+      // 没改过规则的订阅还没有规则文件：给一份带说明的空模板（与旧可视化编辑器保存的格式一致）
+      return getRuleStr(target.id).catch(() => RULE_TEMPLATE)
     case 'pac': {
       const config = await getAppConfig()
       return config.sysProxy?.pacScript || DEFAULT_PAC_SCRIPT
@@ -84,9 +86,13 @@ export async function saveContent(target: EditorTarget, content: string): Promis
       await setOverride(target.id, 'yaml', content)
       await mihomoHotReloadConfig()
       return
-    case 'rule':
+    case 'rule': {
       await setRuleStr(target.id, content)
+      // 后端只写文件；当前订阅需要热重载才生效（与旧规则编辑器一致）
+      const profiles = await getProfileConfig()
+      if (profiles.current === target.id) await mihomoHotReloadConfig()
       return
+    }
     case 'pac': {
       await patchAppConfig({ sysProxy: { pacScript: content } } as Partial<IAppConfig>)
       // PAC 模式且系统代理开着：重新应用，新脚本才生效（与旧系统代理页保存逻辑一致）

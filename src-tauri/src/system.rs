@@ -117,3 +117,35 @@ mod tests {
         );
     }
 }
+
+/// 只允许 http(s) 链接，防止前端被诱导打开 file:// 或自定义协议。
+fn is_web_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
+}
+
+/// 用系统默认浏览器打开链接（文档、覆写仓库、Web 面板）。
+/// WebView 里的 window.open 在 Tauri 中不会打开系统浏览器，所以走这里。
+#[tauri::command]
+pub fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), String> {
+    if !is_web_url(&url) {
+        return Err(format!("只能打开网页链接：{url}"));
+    }
+    app.opener()
+        .open_url(url.trim(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod open_url_tests {
+    use super::is_web_url;
+
+    #[test]
+    fn only_http_links_allowed() {
+        assert!(is_web_url("https://wiki.metacubex.one"));
+        assert!(is_web_url(" HTTP://127.0.0.1:9090/ui "));
+        assert!(!is_web_url("file:///etc/passwd"));
+        assert!(!is_web_url("javascript:alert(1)"));
+        assert!(!is_web_url("clash://install-config?url=x"));
+    }
+}

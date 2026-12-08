@@ -29,20 +29,14 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
     args: ([ext, title, filterName]) => ({ ext, title, filterName })
   },
   openFile: { command: 'open_data_file', args: ([kind, id, ext]) => ({ kind, id, ext }) },
-  showMainWindow: { command: 'show_main_window', args: noArgs },
-  closeMainWindow: { command: 'hide_main_window', args: noArgs },
-  triggerMainWindow: { command: 'trigger_main_window', args: forceArg },
-  setAlwaysOnTop: { command: 'set_always_on_top', args: ([onTop]) => ({ onTop }) },
-  isAlwaysOnTop: { command: 'is_always_on_top', args: noArgs },
-  openDevTools: { command: 'open_devtools', args: noArgs },
   relaunchApp: { command: 'relaunch_app', args: noArgs },
   quitApp: { command: 'quit_app', args: noArgs },
-  navigateMainWindow: { command: 'navigate_main_window', args: ([route]) => ({ route }) },
   openEditor: {
     command: 'open_editor',
     args: ([kind, id, title, extra]) => ({ kind, id, title, extra })
   },
   closeEditor: { command: 'close_editor', args: noArgs },
+  openUrl: { command: 'open_url', args: ([url]) => ({ url }) },
   queryTraffic: { command: 'query_traffic', args: ([start, end]) => ({ start, end }) },
   clearTraffic: { command: 'clear_traffic', args: noArgs },
   getRuleStr: { command: 'get_rule_str', args: ([id]) => ({ id }) },
@@ -68,9 +62,6 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
     command: 'register_shortcut',
     args: ([oldShortcut, newShortcut, action]) => ({ oldShortcut, newShortcut, action })
   },
-  showFloatingWindow: { command: 'show_floating_window', args: noArgs },
-  closeFloatingWindow: { command: 'close_floating_window', args: noArgs },
-  showContextMenu: { command: 'show_context_menu', args: noArgs },
   triggerSysProxy: { command: 'trigger_sys_proxy_checked', args: ([enable]) => ({ enable }) },
   getAppConfig: { command: 'get_app_config', args: forceArg },
   patchAppConfig: { command: 'patch_app_config', args: ([patch]) => ({ patch }) },

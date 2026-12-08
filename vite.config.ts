@@ -1,7 +1,6 @@
 import { resolve } from 'path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import tailwindcss from '@tailwindcss/vite'
 import monacoEditorPluginModule from 'vite-plugin-monaco-editor'
 
 const isObjectWithDefaultFunction = (
@@ -25,7 +24,6 @@ export default defineConfig({
   },
   plugins: [
     react(),
-    tailwindcss(),
     monacoEditorPlugin({
       languageWorkers: ['editorWorkerService', 'typescript', 'css'],
       customDistPath: (_, out) => `${out}/monacoeditorwork`,
@@ -42,8 +40,6 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        index: resolve('src/renderer/index.html'),
-        floating: resolve('src/renderer/floating.html'),
         popover: resolve('src/renderer/popover.html'),
         editor: resolve('src/renderer/editor.html')
       }

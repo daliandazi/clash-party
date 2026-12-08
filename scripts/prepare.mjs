@@ -337,104 +337,6 @@ const resolveEnableLoopback = () =>
     file: 'enableLoopback.exe',
     downloadURL: `https://github.com/Kuingsmile/uwp-tool/releases/download/latest/enableLoopback.exe`
   })
-/* ======= sysproxy-rs ======= */
-const SYSPROXY_RS_URL_PREFIX =
-  'https://github.com/mihomo-party-org/sysproxy-rs-opti/releases/latest/download'
-
-// ELF e_machine 编号，用于校验下载的 .node 确为目标架构
-const ELF_MACHINE = {
-  x64: 62, // EM_X86_64
-  ia32: 3, // EM_386
-  arm64: 183 // EM_AARCH64
-}
-
-function assertElfMachine(filePath, targetArch) {
-  const fd = fs.openSync(filePath, 'r')
-  const header = Buffer.alloc(20)
-  try {
-    fs.readSync(fd, header, 0, 20, 0)
-  } finally {
-    fs.closeSync(fd)
-  }
-  if (header.toString('ascii', 0, 4) !== '\x7fELF') {
-    throw new Error(`not a valid ELF file: ${filePath}`)
-  }
-  const machine = header.readUInt16LE(18)
-  const expected = ELF_MACHINE[targetArch]
-  if (expected !== undefined && machine !== expected) {
-    throw new Error(
-      `architecture mismatch for "${filePath}": expected ${targetArch} (ELF machine ${expected}), got ${machine}`
-    )
-  }
-}
-
-function getSysproxyNodeName() {
-  // 检测是否为 musl 系统（与 src/native/sysproxy/index.js 保持一致）
-  const isMusl = (() => {
-    if (platform !== 'linux') return false
-    try {
-      const output = execSync('ldd --version 2>&1 || true').toString()
-      return output.includes('musl')
-    } catch {
-      return false
-    }
-  })()
-
-  const isWin7Build = process.env.LEGACY_BUILD === 'true'
-
-  switch (platform) {
-    case 'win32':
-      if (arch === 'x64')
-        return isWin7Build ? 'sysproxy.win32-x64-msvc-win7.node' : 'sysproxy.win32-x64-msvc.node'
-      if (arch === 'arm64') return 'sysproxy.win32-arm64-msvc.node'
-      if (arch === 'ia32')
-        return isWin7Build ? 'sysproxy.win32-ia32-msvc-win7.node' : 'sysproxy.win32-ia32-msvc.node'
-      break
-    case 'darwin':
-      if (arch === 'x64') return 'sysproxy.darwin-x64.node'
-      if (arch === 'arm64') return 'sysproxy.darwin-arm64.node'
-      break
-    case 'linux':
-      if (isMusl) {
-        if (arch === 'x64') return 'sysproxy.linux-x64-musl.node'
-        if (arch === 'arm64') return 'sysproxy.linux-arm64-musl.node'
-      } else {
-        if (arch === 'x64') return 'sysproxy.linux-x64-gnu.node'
-        if (arch === 'arm64') return 'sysproxy.linux-arm64-gnu.node'
-      }
-      break
-  }
-  throw new Error(`Unsupported platform for sysproxy-rs: ${platform}-${arch}`)
-}
-
-const resolveSysproxy = async () => {
-  const nodeName = getSysproxyNodeName()
-  const sidecarDir = path.join(cwd, 'extra', 'sidecar')
-  const targetPath = path.join(sidecarDir, nodeName)
-
-  fs.mkdirSync(sidecarDir, { recursive: true })
-
-  // 清理其他平台的 .node 文件
-  const files = fs.readdirSync(sidecarDir)
-  for (const file of files) {
-    if (file.endsWith('.node') && file !== nodeName) {
-      fs.rmSync(path.join(sidecarDir, file))
-      console.log(`[INFO]: removed ${file}`)
-    }
-  }
-
-  if (fs.existsSync(targetPath)) {
-    fs.rmSync(targetPath)
-  }
-
-  await downloadFile(`${SYSPROXY_RS_URL_PREFIX}/${nodeName}`, targetPath)
-  // 校验 .node 确为目标架构 ELF，避免交叉编译时把宿主机架构产物误打进包（仅 Linux）
-  if (platform === 'linux') {
-    assertElfMachine(targetPath, arch)
-  }
-  console.log(`[INFO]: ${nodeName} finished`)
-}
-
 const resolveMonitor = async () => {
   const tempDir = path.join(TEMP_DIR, 'TrafficMonitor')
   const tempZip = path.join(tempDir, `${arch}.zip`)
@@ -466,19 +368,6 @@ const resolveHelper = () =>
     file: 'party.mihomo.helper',
     downloadURL: `https://github.com/mihomo-party-org/mihomo-party-helper/releases/download/${arch}/party.mihomo.helper`
   })
-const resolveFont = async () => {
-  const targetPath = path.join(cwd, 'src', 'renderer', 'src', 'assets', 'NotoColorEmoji.ttf')
-
-  if (fs.existsSync(targetPath)) {
-    return
-  }
-  await downloadFile(
-    'https://github.com/googlefonts/noto-emoji/raw/main/fonts/NotoColorEmoji.ttf',
-    targetPath
-  )
-
-  console.log(`[INFO]: NotoColorEmoji.ttf finished`)
-}
 
 const tasks = [
   {
@@ -503,20 +392,10 @@ const tasks = [
   { name: 'asn', func: resolveASN, retry: 5 },
   { name: 'bundlemrs', func: resolveBundleMRS, retry: 5 },
   {
-    name: 'font',
-    func: resolveFont,
-    retry: 5
-  },
-  {
     name: 'enableLoopback',
     func: resolveEnableLoopback,
     retry: 5,
     winOnly: true
-  },
-  {
-    name: 'sysproxy',
-    func: resolveSysproxy,
-    retry: 5
   },
   {
     name: 'monitor',

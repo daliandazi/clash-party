@@ -10,6 +10,7 @@ import SubscriptionTab from './tabs/SubscriptionTab'
 import SettingsTab from './tabs/SettingsTab'
 import { PopoverNavProvider, usePopoverNav } from './nav'
 import SubPageHost from './pages/SubPageHost'
+import { hasPendingPluginFile, subscribePluginFile } from '@renderer/utils/plugin-file-open'
 
 const TONE_COLOR: Record<string, string> = {
   good: '#28c76f',
@@ -86,6 +87,17 @@ const PopoverApp: React.FC = () => {
     [nav]
   )
 
+  // 双击 .cpx 拉起 App：跳到插件页，页面挂载后自己从队列里取文件进入安装流程
+  useEffect(() => {
+    const goPlugins = (): void => {
+      setActive(2)
+      nav.push('plugins')
+    }
+    if (hasPendingPluginFile()) goPlugins()
+    return subscribePluginFile(goPlugins)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // ?sub=logs 等直接打开子页面（无头截图用）
   useEffect(() => {
     const sub = new URLSearchParams(window.location.search).get('sub')
@@ -112,14 +124,12 @@ const PopoverApp: React.FC = () => {
       <div className={`tone-layer tone-bad ${tone === 'bad' ? 'on' : ''}`} />
       <div className={`tone-layer tone-off ${tone === 'off' ? 'on' : ''}`} />
 
-      {/* 子页面打开时隐藏设置首页（保留滚动位置），避免两层内容叠在透明背景上 */}
-      <div
-        className="scroll"
-        style={active === 2 && nav.page ? { visibility: 'hidden' } : undefined}
-      >
+      {/* 子页面打开时隐藏 tab 首页（保留滚动位置），避免两层内容叠在透明背景上 */}
+      <div className="scroll" style={nav.page ? { visibility: 'hidden' } : undefined}>
         {page}
       </div>
-      {active === 2 && nav.page ? <SubPageHost page={nav.page} /> : null}
+      {/* 子页面可从任意 tab 打开（如订阅页的「编辑」），返回即回到原 tab */}
+      {nav.page ? <SubPageHost page={nav.page} /> : null}
 
       <nav className="tabbar">
         <span className="tab-ind" style={{ transform: `translateX(${active * 72}px)` }} />

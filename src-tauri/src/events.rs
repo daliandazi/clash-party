@@ -11,11 +11,6 @@ pub fn notify<R: Runtime, S: AsRef<str>>(app: &AppHandle<R>, channel: S) {
     let _ = app.emit(channel.as_ref(), ());
 }
 
-/// 向指定 label 的窗口发事件。
-pub fn notify_to<R: Runtime, S: AsRef<str>>(app: &AppHandle<R>, label: &str, channel: S) {
-    let _ = app.emit_to(label, channel.as_ref(), ());
-}
-
 /// 前端 `send(channel)` 的事件型通道（原经 Node WS 广播给自己和悬浮窗）。
 ///
 /// 前端在 importLocalBackup 等操作后主动 `ipcSend('appConfigUpdated')` 等，触发托盘重建

@@ -9,7 +9,7 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
@@ -18,6 +18,48 @@ use crate::app_config::{self, AppConfig, TrayIconStatus};
 use crate::{events, i18n, paths};
 
 const TRAY_ID: &str = "main-tray";
+
+/// 在托盘图标下打开弹窗（再次启动 App、按快捷键时用；托盘点击走 on_tray_icon_event）。
+/// 拿不到图标位置（托盘被隐藏）时贴在主屏右上角。
+pub fn show_popover<R: Runtime>(app: &AppHandle<R>) {
+    let scale = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.scale_factor())
+        .unwrap_or(1.0);
+    let icon = app
+        .tray_by_id(TRAY_ID)
+        .and_then(|t| t.rect().ok().flatten())
+        .map(|r| crate::popover::rect_to_px(&r, scale))
+        .unwrap_or_else(|| fallback_icon_rect(app));
+    crate::popover::show_at(app, icon);
+}
+
+/// 托盘图标位置未知时的兜底：主屏右上角一个图标大小的矩形。
+fn fallback_icon_rect<R: Runtime>(app: &AppHandle<R>) -> crate::popover::PxRect {
+    let (w, scale) = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| (m.size().width as f64, m.scale_factor()))
+        .unwrap_or((1440.0, 1.0));
+    crate::popover::PxRect {
+        x: w - 60.0 * scale,
+        y: 0.0,
+        w: 22.0 * scale,
+        h: 24.0 * scale,
+    }
+}
+
+/// 快捷键：可见就收起，否则打开（不受「刚失焦收起」的防抖影响）。
+pub fn toggle_popover<R: Runtime>(app: &AppHandle<R>) {
+    if crate::popover::is_visible(app) {
+        crate::popover::hide(app);
+    } else {
+        show_popover(app);
+    }
+}
 
 const ICON_TEMPLATE: &[u8] = include_bytes!("../../resources/iconTemplate.png");
 
@@ -367,7 +409,7 @@ async fn fetch_groups<R: Runtime>(app: &AppHandle<R>) -> Vec<Value> {
     }
 }
 
-/// 构建托盘菜单（可被悬浮窗 show_context_menu 复用）。返回 None 表示数据不全/失败。
+/// 构建托盘右键菜单。返回 None 表示数据不全/失败。
 pub async fn build_menu<R: Runtime>(app: &AppHandle<R>) -> Option<Menu<R>> {
     let (config, mihomo, profile) = load_config(app);
     let lang = config.language().to_string();
@@ -378,38 +420,6 @@ pub async fn build_menu<R: Runtime>(app: &AppHandle<R>) -> Option<Menu<R>> {
     } else {
         Vec::new()
     };
-
-    let floating_visible = app
-        .get_webview_window("floating")
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false);
-
-    let show_window = MenuItem::with_id(
-        app,
-        "show",
-        i18n::t(&lang, "tray.showWindow"),
-        true,
-        config.show_window_shortcut.as_deref().map(str::to_string),
-    )
-    .ok()?;
-    let show_floating = MenuItem::with_id(
-        app,
-        "show-floating",
-        i18n::t(
-            &lang,
-            if floating_visible {
-                "tray.hideFloatingWindow"
-            } else {
-                "tray.showFloatingWindow"
-            },
-        ),
-        true,
-        config
-            .show_floating_window_shortcut
-            .as_deref()
-            .map(str::to_string),
-    )
-    .ok()?;
 
     let separator = || PredefinedMenuItem::separator(app).ok();
 
@@ -465,11 +475,6 @@ pub async fn build_menu<R: Runtime>(app: &AppHandle<R>) -> Option<Menu<R>> {
 
     let menu = Menu::new(app).ok()?;
 
-    let head: Vec<&dyn tauri::menu::IsMenuItem<R>> = vec![&show_window, &show_floating];
-    menu.append_items(&head).ok()?;
-    if let Some(s) = separator() {
-        let _ = menu.append(&s);
-    }
     // 规则/全局/直连（单选）
     let modes: Vec<&dyn tauri::menu::IsMenuItem<R>> = vec![&rule, &global, &direct];
     menu.append_items(&modes).ok()?;
@@ -612,17 +617,6 @@ pub async fn build_menu<R: Runtime>(app: &AppHandle<R>) -> Option<Menu<R>> {
         let _ = menu.append(&s);
     }
 
-    let light_mode = MenuItem::with_id(
-        app,
-        "quitWithoutCore",
-        i18n::t(&lang, "actions.lightMode.button"),
-        true,
-        config
-            .quit_without_core_shortcut
-            .as_deref()
-            .map(str::to_string),
-    )
-    .ok()?;
     let restart = MenuItem::with_id(
         app,
         "restart",
@@ -639,7 +633,7 @@ pub async fn build_menu<R: Runtime>(app: &AppHandle<R>) -> Option<Menu<R>> {
         Some("CommandOrControl+Q".to_string()),
     )
     .ok()?;
-    let tail: Vec<&dyn tauri::menu::IsMenuItem<R>> = vec![&light_mode, &restart, &quit];
+    let tail: Vec<&dyn tauri::menu::IsMenuItem<R>> = vec![&restart, &quit];
     menu.append_items(&tail).ok()?;
 
     Some(menu)
@@ -733,13 +727,6 @@ fn build_group_submenus<R: Runtime>(
 async fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     log::debug!("tray menu event: {id}");
     match id {
-        "show" => crate::commands::show_main(app),
-        "show-floating" => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                crate::floating::trigger_floating_window(app).await;
-            });
-        }
         "rule" | "global" | "direct" => switch_mode(app, id).await,
         "sysproxy" => {
             let (config, _, _) = load_config(app);
@@ -751,7 +738,6 @@ async fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
             let enable = !mihomo.tun_enabled();
             toggle_tun(app, enable).await;
         }
-        "quitWithoutCore" => quit_without_core(app).await,
         "restart" => app.request_restart(),
         "quit" => app.exit(0),
         "dir-app" | "dir-work" | "dir-core" | "dir-log" => open_directory(app, id).await,
@@ -888,15 +874,6 @@ async fn switch_profile<R: Runtime>(app: &AppHandle<R>, id: &str) {
     refresh_tray_icon(app);
 }
 
-async fn quit_without_core<R: Runtime>(app: &AppHandle<R>) {
-    // 轻量模式：启动 detached 内核后退出 app（与 Rust 侧 core_manager 一致）
-    let app_handle = crate::events::latest_app_handle();
-    if let Some(h) = app_handle {
-        crate::core_manager::quit_without_core(h).await;
-    }
-    let _ = app;
-}
-
 async fn copy_env_for_type<R: Runtime>(app: &AppHandle<R>, env_type: &str) {
     let (config, mihomo, _) = load_config(app);
     let host = config
@@ -1026,17 +1003,6 @@ pub fn rebuild_tray_menu<R: Runtime>(app: &AppHandle<R>) {
                 }
             }
             None => log::warn!("build tray menu failed"),
-        }
-    });
-}
-
-/// 在指定窗口上弹出托盘同款菜单（`window.popup_menu`）。
-pub fn popup<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
-    let app = app.clone();
-    let window = window.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Some(menu) = build_menu(&app).await {
-            let _ = window.popup_menu(&menu);
         }
     });
 }

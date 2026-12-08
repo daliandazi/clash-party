@@ -142,11 +142,8 @@ fn notify<R: Runtime>(app: &AppHandle<R>, key: &str) {
 async fn action_handler<R: Runtime>(app: &AppHandle<R>, action: &str) {
     match action {
         "showWindowShortcut" => {
-            // 与 shortcut.ts 一致：triggerMainWindow(true)
-            crate::commands::trigger_main_window_force(app);
-        }
-        "showFloatingWindowShortcut" => {
-            let _ = crate::floating::trigger_floating_window(app.clone()).await;
+            // 只剩托盘弹窗这一个界面：快捷键开关弹窗
+            crate::tray::toggle_popover(app);
         }
         "triggerSysProxyShortcut" => {
             let config = configured_shortcuts(app);

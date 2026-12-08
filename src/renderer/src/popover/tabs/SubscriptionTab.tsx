@@ -1,9 +1,9 @@
 import React, { memo, useCallback, useMemo, useState } from 'react'
 import { useProfileConfig } from '@renderer/hooks/use-profile-config'
-import { navigateMainWindow } from '@renderer/utils/ipc'
 import { subscriptionSummary, subscriptionTone } from '../logic/subscription'
 import { EditIcon, OverrideIcon, UpdateIcon, CheckIcon } from '../components/icons'
 import { usePopoverToast } from '../components/toast'
+import { usePopoverNav } from '../nav'
 
 /** 订阅缩略字的颜色（按名字哈希到一个稳定色板）。 */
 const TILE_COLORS = ['#5e5ce6', '#ff9f0a', '#30d158', '#ff375f', '#0a84ff', '#bf5af2', '#ac8e68']
@@ -76,9 +76,8 @@ const SubscriptionTab: React.FC = () => {
     }
   }, [url, addProfileItem, showToast])
 
-  const openEditor = useCallback((route: string) => {
-    void navigateMainWindow(route)
-  }, [])
+  // 编辑 / 覆写：进入设置里的订阅管理、覆写子页面
+  const { push } = usePopoverNav()
 
   const summaryMeta = summary
     ? `${summary.daysLeft === null ? '长期有效' : `${summary.daysLeft} 天后到期`} · ${summary.updatedText}更新`
@@ -117,13 +116,13 @@ const SubscriptionTab: React.FC = () => {
             </span>
             更新
           </button>
-          <button className="act-btn" onClick={() => openEditor('/profiles')}>
+          <button className="act-btn" onClick={() => push('profiles')}>
             <span className="act-ico">
               <EditIcon />
             </span>
             编辑
           </button>
-          <button className="act-btn" onClick={() => openEditor('/override')}>
+          <button className="act-btn" onClick={() => push('overrides')}>
             <span className="act-ico">
               <OverrideIcon />
             </span>

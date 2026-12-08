@@ -85,7 +85,7 @@ export function saveHint(kind: EditorKind): string {
     case 'override-yaml':
       return '保存后立即重新加载配置。'
     case 'rule':
-      return '保存后立即重新加载配置。'
+      return '保存后，如果是当前订阅会立即重新加载。订阅更新后依然保留。'
     case 'pac':
       return '保存后，PAC 模式下会重新应用系统代理。'
     case 'override-log':
@@ -102,4 +102,15 @@ export const DEFAULT_PAC_SCRIPT = `
 function FindProxyForURL(url, host) {
   return "PROXY 127.0.0.1:%mixed-port%; SOCKS5 127.0.0.1:%mixed-port%; DIRECT;";
 }
+`
+
+/**
+ * 订阅附加规则的空模板。prepend 插到订阅规则最前，append 追加到最后（MATCH 之前），
+ * delete 按整行文本删除订阅里已有的规则。格式与旧可视化规则编辑器保存的一致。
+ */
+export const RULE_TEMPLATE = `# 订阅附加规则：订阅更新后依然保留
+# 每行一条，格式与 rules 相同，例如 DOMAIN-SUFFIX,example.com,DIRECT
+prepend: []
+append: []
+delete: []
 `

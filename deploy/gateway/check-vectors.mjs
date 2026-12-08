@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { buildSignInput, verifySignature } from './src/crypto.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const fixture = join(here, '../../src/main/resolve/plugin/__fixtures__/sign-vectors.json')
+const fixture = join(here, '../../src-tauri/src/plugin/__fixtures__/sign-vectors.json')
 
 const vectors = JSON.parse(readFileSync(fixture, 'utf-8'))
 assert.ok(Array.isArray(vectors) && vectors.length > 0, 'no vectors found')

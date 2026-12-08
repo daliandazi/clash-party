@@ -182,24 +182,19 @@ const RENDERER_LISTENED_EVENTS: Record<string, string> = {
   pluginConfigUpdated: 'use-plugin-config',
   overrideConfigUpdated:
     'use-override-config（Electron/Tauri 都不发，dead listener，仅显式 mutate 刷新）',
-  groupsUpdated: 'use-groups',
-  rulesUpdated: 'use-rules',
-  autoProxySwitchUpdated: 'proxies.tsx',
-  mihomoTraffic: 'FloatingApp / conn-card',
-  mihomoMemory: 'mihomo-core-card',
-  mihomoLogs: 'logs.tsx',
-  mihomoConnections: 'network-topology / connections / use-traffic-logger',
+  groupsUpdated: 'popover 策略组 / use-connection',
+  rulesUpdated: 'popover 规则页',
+  autoProxySwitchUpdated: 'popover 自动切换页',
+  mihomoTraffic: 'popover 首页网速',
+  mihomoLogs: 'popover 日志页',
+  mihomoConnections: 'popover 连接页',
   delayBatchProgress: 'popover 批量测速进度（T2）',
-  popoverNavigate: 'App.tsx（托盘弹窗跨窗口跳转）',
-  openPluginFile: 'plugin-file-open',
-  updateDownloadProgress: 'updater-modal',
-  languageChanged: 'i18n.ts / dayjs.ts'
+  popoverVisibility: 'popover 显示/隐藏（暂停动画、刷新数据）',
+  openPluginFile: 'plugin-file-open'
 }
 
 /** Electron-only/前端自产事件：渲染层监听但 Rust 不发，这里显式豁免并写明原因。 */
 const EVENT_EMIT_ALLOWLIST: Record<string, string> = {
-  // i18n 前端库自己发 `languageChanged`，渲染层再 invoke changeLanguage，后端无此事件。
-  languageChanged: 'i18n 前端库自产（i18n.on），非后端事件',
   // Electron/Tauri 都从未 emit，dead listener；刷新走各 override 动作的 finally mutate()。
   overrideConfigUpdated: '无后端 emit（Electron/Tauri 均无），渲染层靠 mutate 刷新'
 }

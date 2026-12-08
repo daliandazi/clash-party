@@ -1,6 +1,6 @@
 //! 托盘菜单/快捷键的文案翻译。
 //!
-//! 编译期 `include_str!` 5 个前端 locale 文件，解析为扁平 `HashMap<String, String>`；
+//! 编译期 `include_str!` 5 个 locale 文件（src-tauri/locales，原前端 i18next 文案），解析为扁平 `HashMap<String, String>`；
 //! 查找顺序与 i18next 一致：先查当前语言，再回退 `en-US`，都没有就返回 key。
 
 use std::collections::HashMap;
@@ -8,11 +8,11 @@ use std::sync::OnceLock;
 
 type LocaleMap = HashMap<&'static str, HashMap<String, String>>;
 
-const EN_US: &str = include_str!("../../src/renderer/src/locales/en-US.json");
-const ZH_CN: &str = include_str!("../../src/renderer/src/locales/zh-CN.json");
-const ZH_TW: &str = include_str!("../../src/renderer/src/locales/zh-TW.json");
-const RU_RU: &str = include_str!("../../src/renderer/src/locales/ru-RU.json");
-const FA_IR: &str = include_str!("../../src/renderer/src/locales/fa-IR.json");
+const EN_US: &str = include_str!("../locales/en-US.json");
+const ZH_CN: &str = include_str!("../locales/zh-CN.json");
+const ZH_TW: &str = include_str!("../locales/zh-TW.json");
+const RU_RU: &str = include_str!("../locales/ru-RU.json");
+const FA_IR: &str = include_str!("../locales/fa-IR.json");
 
 /// 把嵌套的 i18next JSON 拍平成 `{"嵌套键": "值"}`，与前端 `t('a.b.c')` 用点号寻址一致。
 fn flatten(prefix: &str, value: &serde_json::Value, out: &mut HashMap<String, String>) {
