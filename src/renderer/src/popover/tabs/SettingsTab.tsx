@@ -19,6 +19,9 @@ const SettingsTab: React.FC = () => {
   const sysProxyEnabled = appConfig?.sysProxy?.enable ?? false
   const { tunEnabled, toggleTun } = usePopoverTun()
   const sniffEnabled = controledMihomoConfig?.sniffer?.enable ?? false
+  // 自动切换开关（运行/暂停的详细信息在子页面里，这里只显示是否开启）
+  const autoSwitch = appConfig?.proxyAutoSwitch
+  const autoSwitchStateText = autoSwitch?.enabled ? '开启' : '关闭'
 
   const toggleSysProxy = useCallback(async () => {
     const enable = !sysProxyEnabled
@@ -85,6 +88,13 @@ const SettingsTab: React.FC = () => {
       <div className="group-title">高级</div>
       <div className="card">
         <Cell glyph="group" color="#ff375f" title="策略组" onClick={sub('proxies')} />
+        <Cell
+          glyph="conn"
+          color="#32ade6"
+          title="自动切换"
+          value={autoSwitchStateText}
+          onClick={sub('autoswitch')}
+        />
         <Cell glyph="rule" color="#bf5af2" title="规则" value="窗口" onClick={open('/rules')} />
         <Cell
           glyph="res"

@@ -31,7 +31,44 @@ const now = Date.now()
 const appConfig: Partial<IAppConfig> = {
   appTheme: 'system',
   sysProxy: { enable: true },
-  showTraffic: true
+  showTraffic: true,
+  proxyAutoSwitch: {
+    enabled: true,
+    targetGroup: '节点选择',
+    targetGroups: ['节点选择'],
+    loadBalanceMode: false,
+    loadBalanceGroupName: '自动切换-负载均衡',
+    activeIntervalSec: 15,
+    standbyIntervalSec: 300,
+    switchCooldownSec: 180,
+    maxDelayMs: 200,
+    failureThreshold: 2,
+    closeConnectionsOnSwitch: true,
+    delayConcurrency: 4,
+    retryTimeoutOnce: true,
+    excludePatterns: ['香港'],
+    regions: [
+      { id: 'jp', name: '日本', patterns: ['JP', '日本', 'Japan'], enabled: true },
+      { id: 'us', name: '美国', patterns: ['US', '美国', 'United States'], enabled: true },
+      { id: 'sg', name: '新加坡', patterns: ['SG', '新加坡'], enabled: true },
+      { id: 'hk', name: '香港', patterns: ['HK', '香港'], enabled: false }
+    ]
+  }
+}
+
+// 自动切换的运行状态（?mock 下固定值，截图与开发看版式用）
+const autoSwitchState = {
+  running: true,
+  paused: false,
+  checkingActive: false,
+  checkingStandby: false,
+  currentGroup: '节点选择',
+  currentProxy: 'E-日本3',
+  currentRegion: '日本',
+  consecutiveFailures: { 节点选择: 0 },
+  lastDelays: { 'E-日本3': { alive: true, delay: 74 } },
+  buckets: [],
+  unknownProxies: []
 }
 
 const controledMihomoConfig: Partial<IMihomoConfig> = {
@@ -157,6 +194,12 @@ async function mockInvoke<T>(command: string, args?: unknown): Promise<T> {
       return undefined as T
     case 'mihomo_groups_compact_cmd':
       return structuredClone(groups()) as T
+    case 'get_auto_proxy_switch_state_cmd':
+      return structuredClone(autoSwitchState) as T
+    case 'restart_auto_proxy_switch_cmd':
+      return structuredClone(autoSwitchState) as T
+    case 'run_auto_proxy_switch_check_cmd':
+      return structuredClone(autoSwitchState) as T
     case 'mihomo_group_delay_batch_cmd': {
       // 模拟逐个出结果：每 400ms 推一个节点的延迟
       const names = ((a.names as string[]) ?? []).slice()

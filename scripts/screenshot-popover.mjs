@@ -26,12 +26,14 @@ const cases = [
   { tab: 1, theme: 'dark', name: 'subscription-dark' },
   { tab: 2, theme: 'light', name: 'settings-light' },
   { tab: 2, theme: 'dark', name: 'settings-dark' },
-  ...['connections', 'logs', 'proxies', 'general', 'mihomo', 'dns', 'sniffer'].map((sub) => ({
-    tab: 2,
-    theme: 'light',
-    name: `sub-${sub}`,
-    sub
-  }))
+  ...['connections', 'logs', 'proxies', 'autoswitch', 'general', 'mihomo', 'dns', 'sniffer'].map(
+    (sub) => ({
+      tab: 2,
+      theme: 'light',
+      name: `sub-${sub}`,
+      sub
+    })
+  )
 ]
 
 mkdirSync(outDir, { recursive: true })

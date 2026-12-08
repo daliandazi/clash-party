@@ -9,6 +9,7 @@ const PAGES: Record<SubPageId, React.LazyExoticComponent<React.FC>> = {
   connections: lazy(() => import('./ConnectionsPage')),
   logs: lazy(() => import('./LogsPage')),
   proxies: lazy(() => import('./ProxiesPage')),
+  autoswitch: lazy(() => import('./AutoSwitchPage')),
   general: lazy(() => import('./GeneralPage')),
   mihomo: lazy(() => import('./MihomoPage')),
   dns: lazy(() => import('./DnsPage')),

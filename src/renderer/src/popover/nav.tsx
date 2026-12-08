@@ -5,7 +5,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react'
 
 export type SubPageId =
-  'connections' | 'logs' | 'proxies' | 'general' | 'mihomo' | 'dns' | 'sniffer'
+  'connections' | 'logs' | 'proxies' | 'autoswitch' | 'general' | 'mihomo' | 'dns' | 'sniffer'
 
 interface NavValue {
   page: SubPageId | null
