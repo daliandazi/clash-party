@@ -116,6 +116,8 @@ pub fn start(app: tauri::AppHandle) {
             } else {
                 judge(false, probe_outside_core().await)
             };
+            // 托盘出错表情：内核卡住 / 网络断了显示红眼，恢复后换回
+            crate::tray::set_core_error(&app, verdict != Verdict::Healthy);
             match verdict {
                 Verdict::Healthy => {
                     if tracker.failures > 0 {

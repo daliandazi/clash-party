@@ -1,0 +1,53 @@
+// 36×36（18pt@2x）。实心剪影 + 镂空，参考菜单栏里 ChatGPT / 微信 / 隔空播送 那种粗实的风格。
+// 轮廓取自彩色「斗鸡眼」猫头鹰：耳羽外翘、圆胖身体。
+const BODY =
+  'M31.6 3 Q32.6 2.4 32.6 3.6 L31.6 10 Q34 14 34 19.5 Q34 27 29.6 30.8 Q25.4 34 18 34 Q10.6 34 6.4 30.8 Q2 27 2 19.5 Q2 14 4.4 10 L3.4 3.6 Q3.4 2.4 4.4 3 L11 6.6 Q14.2 5.4 18 5.4 Q21.8 5.4 25 6.6 Z'
+const shapes = {
+  // 斗鸡眼：两只大眼白，瞳孔往中间凑
+  derp: `<circle cx="11.8" cy="17" r="6.3" fill="black"/><circle cx="24.2" cy="17" r="6.3" fill="black"/>
+         <circle cx="14.6" cy="18.4" r="2.6" fill="white"/><circle cx="21.4" cy="18.4" r="2.6" fill="white"/>
+         <path d="M15.6 23.4 Q18 22.2 20.4 23.4 L18.9 27 Q18 28 17.1 27 Z" fill="black"/>`,
+  // 正常睁眼
+  open: `<circle cx="11.8" cy="17" r="6.3" fill="black"/><circle cx="24.2" cy="17" r="6.3" fill="black"/>
+         <circle cx="12.4" cy="17.6" r="2.8" fill="white"/><circle cx="23.6" cy="17.6" r="2.8" fill="white"/>
+         <path d="M15.6 23.4 Q18 22.2 20.4 23.4 L18.9 27 Q18 28 17.1 27 Z" fill="black"/>`,
+  // 闭眼
+  sleep: `<path d="M6.6 17.6 Q11.8 22.4 17 17.6 M19 17.6 Q24.2 22.4 29.4 17.6" stroke="black" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+          <path d="M15.6 23.4 Q18 22.2 20.4 23.4 L18.9 27 Q18 28 17.1 27 Z" fill="black"/>`,
+  // 清闲：眼皮耷拉一半（半月形眼白，瞳孔贴底）
+  chill: `<path d="M5.6 16.6 H18 Q18 23.4 11.8 23.4 Q5.6 23.4 5.6 16.6 Z M18 16.6 H30.4 Q30.4 23.4 24.2 23.4 Q18 23.4 18 16.6 Z" fill="black"/>
+          <path d="M5.6 16.6 H30.4" stroke="white" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="12.4" cy="20.4" r="2.2" fill="white"/><circle cx="23.6" cy="20.4" r="2.2" fill="white"/>
+          <path d="M15.2 24.4 Q17.4 23.2 19.6 24.4 L18.1 28 Q17.2 29 16.3 28 Z" fill="black"/>`,
+  // 墨镜
+  shades: `<path d="M4.2 13.4 H31.8 V15.6 Q31.8 22.2 25.6 22.2 Q20.4 22.2 19.6 17.2 H16.4 Q15.6 22.2 10.4 22.2 Q4.2 22.2 4.2 15.6 Z" fill="black"/>
+           <path d="M15.6 24.6 Q18 23.4 20.4 24.6 L18.9 28 Q18 29 17.1 28 Z" fill="black"/>`,
+  // X 眼
+  dead: `<path d="M8.2 13.4 L15.4 20.6 M15.4 13.4 L8.2 20.6 M20.6 13.4 L27.8 20.6 M27.8 13.4 L20.6 20.6" stroke="black" stroke-width="2.8" stroke-linecap="round"/>
+         <path d="M15.6 23.4 Q18 22.2 20.4 23.4 L18.9 27 Q18 28 17.1 27 Z" fill="black"/>`
+}
+// 雪茄画在 mask 外面（要伸出身体轮廓）：雪茄身用底色，烟头橙红，一缕烟用底色半透明
+function cigar(ink, smoke) {
+  // 从嘴角伸出、微微下垂的粗雪茄；烟头亮橙。smoke=true 时烟头上方一缕烟
+  return (
+    `<g transform="rotate(10 18 27)"><rect x="17.6" y="25.4" width="15.6" height="4.4" rx="1.4" fill="${ink}"/>
+          <rect x="31.2" y="25.4" width="2.6" height="4.4" rx="1" fill="#ff6a2b"/></g>` +
+    (smoke
+      ? `<path d="M33.4 25 Q31.9 23.2 33.2 21.4 Q34.4 19.8 33 18" stroke="${ink}" stroke-width="1.5" fill="none" stroke-linecap="round" opacity="0.7"/>`
+      : '')
+  )
+}
+const DOT = { green: '#30d158', blue: '#0a84ff', red: '#ff453a' }
+let n = 0
+function owl(face, px, ink, dot, opt = {}) {
+  const id = 'q' + n++
+  const body = `<rect width="36" height="36" fill="${ink}" mask="url(#${id})"/>`
+  const xeyes =
+    '<path d="M8.2 13.4 L15.4 20.6 M15.4 13.4 L8.2 20.6 M20.6 13.4 L27.8 20.6 M27.8 13.4 L20.6 20.6" stroke="#ff453a" stroke-width="2.8" stroke-linecap="round"/>'
+  return `<svg width="${px}" height="${px}" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg"><defs><mask id="${id}">
+    <rect width="36" height="36" fill="black"/><path d="${BODY}" fill="white"/>${shapes[face]}
+    ${opt.cigar ? '<g transform="rotate(10 18 27)"><rect x="16.8" y="24.2" width="17.6" height="6.8" rx="2.2" fill="black"/></g>' : ''}
+    ${dot ? '<circle cx="30" cy="30" r="7.4" fill="black"/>' : ''}</mask></defs>
+    <g opacity="${opt.dim ? 0.5 : 1}">${body}${opt.cigar ? cigar(ink, opt.smoke) : ''}</g>
+    ${opt.redEyes ? xeyes : ''}${dot ? `<circle cx="30" cy="30" r="5.2" fill="${DOT[dot]}"/>` : ''}</svg>`
+}

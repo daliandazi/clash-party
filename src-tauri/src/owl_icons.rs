@@ -1,6 +1,6 @@
 //! 猫头鹰图标：12 个内置图标（酷 6 个、傻 6 个），可在设置里切换。
 //!
-//! 每个图标两份图：256px 的圆角大图（Dock、选择页预览）和 44px 的托盘图（菜单栏 22pt@2x）。
+//! 每个图标一张 256px 的圆角图（Dock、选择页预览）。菜单栏托盘用单独的黑白猫头鹰，见 `tray_glyph`。
 //! 全部 `include_bytes!` 进二进制，不依赖打包资源目录。
 //! App 本体（访达 / 启动台）的图标在打包时固定为默认的 `silly-1`，运行时不改 `.app`（会破坏签名）。
 
@@ -15,7 +15,6 @@ pub struct OwlIcon {
     pub group: &'static str,
     pub name: &'static str,
     pub large: &'static [u8],
-    pub tray: &'static [u8],
 }
 
 macro_rules! owl {
@@ -25,7 +24,6 @@ macro_rules! owl {
             group: $group,
             name: $name,
             large: include_bytes!(concat!("../icons/owls/", $id, ".png")),
-            tray: include_bytes!(concat!("../icons/owls/", $id, "-tray.png")),
         }
     };
 }
@@ -118,7 +116,6 @@ mod tests {
         assert_eq!(ids.len(), OWL_ICONS.len());
         for i in &OWL_ICONS {
             assert!(tauri::image::Image::from_bytes(i.large).is_ok(), "{}", i.id);
-            assert!(tauri::image::Image::from_bytes(i.tray).is_ok(), "{}", i.id);
         }
         assert_eq!(OWL_ICONS.iter().filter(|i| i.group == "cool").count(), 6);
         assert_eq!(OWL_ICONS.iter().filter(|i| i.group == "silly").count(), 6);

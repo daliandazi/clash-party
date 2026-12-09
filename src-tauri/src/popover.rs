@@ -100,10 +100,11 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     crate::glass::apply_rounded(&window, CORNER_RADIUS);
 
     let handle = app.clone();
-    window.on_window_event(move |event| {
-        if let tauri::WindowEvent::Focused(false) = event {
-            hide(&handle);
-        }
+    window.on_window_event(move |event| match event {
+        tauri::WindowEvent::Focused(false) => hide(&handle),
+        // 系统深浅色切换：托盘图标有深浅两套，跟着换
+        tauri::WindowEvent::ThemeChanged(_) => crate::tray::refresh_tray_icon(&handle),
+        _ => {}
     });
     Ok(())
 }

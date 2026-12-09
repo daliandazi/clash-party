@@ -124,49 +124,40 @@ fn mode_label(lang: &str, mode: &str) -> String {
     i18n::t(lang, key)
 }
 
-/// 托盘图标：选中的猫头鹰。没开系统代理也没开 TUN 时变灰、半透明，一眼看出代理没开。
-/// （之后会按状态换不同表情，见 docs/plans 里的图标计划。）
-fn owl_tray_image(
-    config: &AppConfig,
-    status: TrayIconStatus,
-) -> Option<tauri::image::Image<'static>> {
-    let icon = crate::owl_icons::resolve(config.app_icon.as_deref());
-    let img = image_from_bytes(icon.tray)?;
-    if status != TrayIconStatus::White || config.disable_tray_icon_color() {
-        return Some(img);
-    }
-    Some(dim_image(&img))
+/// 托盘状态：系统代理 / TUN 开关 + 健康检查报告的出错（内核没在跑也算出错）。
+fn tray_state(sys_proxy: bool, tun: bool) -> crate::tray_glyph::TrayState {
+    let error = crate::tray_glyph::core_error() || !crate::core_manager::has_core_process();
+    crate::tray_glyph::state_for(sys_proxy, tun, error)
 }
 
-/// 去色 + 半透明。
-fn dim_image(img: &tauri::image::Image<'_>) -> tauri::image::Image<'static> {
-    let mut rgba = img.rgba().to_vec();
-    for px in rgba.chunks_exact_mut(4) {
-        let l = (0.30 * px[0] as f32 + 0.59 * px[1] as f32 + 0.11 * px[2] as f32) as u8;
-        px[0] = l;
-        px[1] = l;
-        px[2] = l;
-        px[3] = (px[3] as f32 * 0.55) as u8;
-    }
-    tauri::image::Image::new_owned(rgba, img.width(), img.height())
-}
-
-fn set_status_icon<R: Runtime>(
-    tray: &tauri::tray::TrayIcon<R>,
-    config: &AppConfig,
-    status: TrayIconStatus,
-) {
-    let Some(img) = owl_tray_image(config, status) else {
-        return;
-    };
-    // 彩色图不能当模板图（模板图会被系统染成单色）
+/// 设置托盘图标：按状态取黑白猫头鹰，深浅菜单栏各一套（要在主线程读菜单栏外观）。
+fn set_status_icon<R: Runtime>(tray: &tauri::tray::TrayIcon<R>, sys_proxy: bool, tun: bool) {
+    let state = tray_state(sys_proxy, tun);
+    let tray2 = tray.clone();
     #[cfg(target_os = "macos")]
     {
-        let _ = tray.set_icon_with_as_template(Some(img), false);
+        let _ = tray.with_inner_tray_icon(move |inner| {
+            let dark = inner
+                .ns_status_item()
+                .is_none_or(|item| crate::tray_glyph::menu_bar_is_dark(&item));
+            if let Some(img) = image_from_bytes(crate::tray_glyph::bytes(state, dark)) {
+                let _ = tray2.set_icon_with_as_template(Some(img), false);
+            }
+        });
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = tray.set_icon(Some(img));
+        // 其他平台托盘多为深色背景，用白色那套
+        if let Some(img) = image_from_bytes(crate::tray_glyph::bytes(state, true)) {
+            let _ = tray2.set_icon(Some(img));
+        }
+    }
+}
+
+/// 健康检查结论变了（出错 / 恢复）时调用：只有状态真变了才刷新托盘。
+pub fn set_core_error<R: Runtime>(app: &AppHandle<R>, error: bool) {
+    if crate::tray_glyph::set_core_error(error) {
+        refresh_tray_icon(app);
     }
 }
 
@@ -253,7 +244,12 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
         return Ok(());
     }
 
-    let image = owl_tray_image(&config, current_status(app)).ok_or("tray icon load failed")?;
+    // 先放一张，创建完马上按菜单栏深浅换成对的那张
+    let image = image_from_bytes(crate::tray_glyph::bytes(
+        crate::tray_glyph::TrayState::Off,
+        true,
+    ))
+    .ok_or("tray icon load failed")?;
 
     // 没有右键菜单：弹窗就是整个 app 的界面，左右键都打开 / 收起弹窗
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -331,7 +327,7 @@ pub fn refresh_tray_icon<R: Runtime>(app: &AppHandle<R>) {
         }
     }
 
-    set_status_icon(&tray, &config, status);
+    set_status_icon(&tray, config.sys_proxy.enable, mihomo.tun_enabled());
     let _ = tray.set_tooltip(Some(build_tooltip(&config, &mihomo, false)));
 }
 
@@ -443,7 +439,7 @@ pub fn update_tray_icon_immediate<R: Runtime>(
         }
     }
 
-    set_status_icon(&tray, &config, status);
+    set_status_icon(&tray, sys_proxy_enabled, tun_enabled);
     let _ = tray.set_tooltip(Some(tooltip(false)));
 }
 
@@ -523,29 +519,6 @@ pub fn copy_env<R: Runtime>(app: AppHandle<R>, env_type: String) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tray_uses_selected_owl_and_dims_when_idle() {
-        let mut cfg = AppConfig::default();
-        let on = owl_tray_image(&cfg, TrayIconStatus::Blue).expect("默认图标可解码");
-        let off = owl_tray_image(&cfg, TrayIconStatus::White).expect("默认图标可解码");
-        assert_eq!((on.width(), on.height()), (off.width(), off.height()));
-        // 没开代理：变灰（RGB 相等）且更透明
-        let mid =
-            (off.width() as usize * (off.height() as usize / 2) + off.width() as usize / 2) * 4;
-        let px = &off.rgba()[mid..mid + 4];
-        assert_eq!(px[0], px[1]);
-        assert_eq!(px[1], px[2]);
-        assert!(px[3] < on.rgba()[mid + 3]);
-        // 关闭托盘彩色时不变灰
-        cfg.disable_tray_icon_color = Some(true);
-        let plain = owl_tray_image(&cfg, TrayIconStatus::White).expect("可解码");
-        assert_eq!(plain.rgba(), on.rgba());
-        // 选了别的图标就用别的图标
-        cfg.app_icon = Some("cool-3".into());
-        let cool = owl_tray_image(&cfg, TrayIconStatus::Blue).expect("可解码");
-        assert_ne!(cool.rgba(), on.rgba());
-    }
 
     #[test]
     fn formats_env_text_like_tray_ts() {

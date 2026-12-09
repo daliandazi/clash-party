@@ -75,8 +75,8 @@ libc = "0.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 window-vibrancy = "0.8"
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSApplication", "NSImage", "objc2-quartz-core"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSApplication", "NSImage", "NSAppearance", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "objc2-quartz-core"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSArray", "NSString"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

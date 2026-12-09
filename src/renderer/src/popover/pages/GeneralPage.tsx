@@ -10,8 +10,7 @@ import {
   patchAppConfig as patchAppConfigIpc,
   quitWithoutCore,
   resetAppConfig,
-  startMonitor,
-  updateTrayIcon
+  startMonitor
 } from '@renderer/utils/ipc'
 import { platform } from '@renderer/utils/init'
 import useSWR from 'swr'
@@ -190,11 +189,6 @@ const GeneralPage: React.FC = () => {
   const silentStart = appConfig?.silentStart ?? false
   const autoCheckUpdate = appConfig?.autoCheckUpdate ?? true
   const appTheme = appConfig?.appTheme ?? 'system'
-  const disableTrayIconColor = appConfig?.disableTrayIconColor ?? false
-  // 与旧设置页一致：设置了自定义托盘图标时，彩色开关不可用
-  const hasCustomTrayIcons = Boolean(
-    appConfig?.customTrayIcon || Object.values(appConfig?.customTrayIcons ?? {}).some(Boolean)
-  )
   const useDockIcon = appConfig?.useDockIcon ?? true
   const autoCloseConnection = appConfig?.autoCloseConnection ?? true
   const delayTestUrl = appConfig?.delayTestUrl ?? DEFAULT_DELAY_TEST_URL
@@ -307,18 +301,6 @@ const GeneralPage: React.FC = () => {
     },
     [patchAppConfig]
   )
-
-  // 托盘图标彩色：字段 disableTrayIconColor 取反；写入后刷新托盘图标
-  const toggleTrayIconColor = useCallback(async () => {
-    try {
-      await patchAppConfigIpc({ disableTrayIconColor: !disableTrayIconColor })
-      await updateTrayIcon()
-    } catch (e) {
-      showToast('设置失败：' + String(e))
-    } finally {
-      mutateAppConfig()
-    }
-  }, [disableTrayIconColor, mutateAppConfig, showToast])
 
   const toggleUseDockIcon = useCallback(() => {
     void patchAppConfig({ useDockIcon: !useDockIcon })
@@ -496,17 +478,6 @@ const GeneralPage: React.FC = () => {
         <Cell
           title="主题"
           right={<Segmented value={appTheme} options={THEME_OPTIONS} onChange={changeTheme} />}
-        />
-        <Cell
-          title="托盘图标彩色"
-          sub={hasCustomTrayIcons ? '已使用自定义托盘图标' : undefined}
-          right={
-            <Switch
-              on={!disableTrayIconColor}
-              onToggle={toggleTrayIconColor}
-              disabled={hasCustomTrayIcons}
-            />
-          }
         />
         {platform === 'darwin' && (
           <Cell

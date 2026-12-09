@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { on as ipcOn, removeListener as ipcRemoveListener } from '@renderer/utils/bridge'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
+import { hasPendingPluginFile, subscribePluginFile } from '@renderer/utils/plugin-file-open'
 import { usePopoverConnection } from './use-connection'
 import { networkTone } from './logic/network'
 import { ConnectIcon, SettingsIcon, SubIcon } from './components/icons'
@@ -10,7 +11,6 @@ import SubscriptionTab from './tabs/SubscriptionTab'
 import SettingsTab from './tabs/SettingsTab'
 import { PopoverNavProvider, usePopoverNav } from './nav'
 import SubPageHost from './pages/SubPageHost'
-import { hasPendingPluginFile, subscribePluginFile } from '@renderer/utils/plugin-file-open'
 
 const TONE_COLOR: Record<string, string> = {
   good: '#28c76f',

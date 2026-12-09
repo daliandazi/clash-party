@@ -50,6 +50,7 @@ mod theme;
 mod timers;
 mod traffic_stats;
 mod tray;
+mod tray_glyph;
 mod updater;
 mod yaml;
 

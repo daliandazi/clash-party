@@ -37,7 +37,6 @@ pub struct CustomTrayIcons {
 pub struct AppConfig {
     pub language: Option<String>,
     pub sys_proxy: SysProxyConfig,
-    pub disable_tray_icon_color: Option<bool>,
     pub disable_tray: Option<bool>,
     pub use_dock_icon: Option<bool>,
     pub show_floating_window: Option<bool>,
@@ -69,10 +68,6 @@ impl AppConfig {
             Some("auto") => "auto",
             _ => "manual",
         }
-    }
-
-    pub fn disable_tray_icon_color(&self) -> bool {
-        self.disable_tray_icon_color.unwrap_or(false)
     }
 
     pub fn disable_tray(&self) -> bool {
@@ -141,7 +136,6 @@ pub struct ProfileConfig {
 struct RawAppConfig {
     language: Option<String>,
     sys_proxy: RawSysProxy,
-    disable_tray_icon_color: Option<bool>,
     disable_tray: Option<bool>,
     use_dock_icon: Option<bool>,
     show_floating_window: Option<bool>,
@@ -189,7 +183,6 @@ impl From<RawAppConfig> for AppConfig {
                 bypass: raw.sys_proxy.bypass,
                 pac_script: raw.sys_proxy.pac_script,
             },
-            disable_tray_icon_color: raw.disable_tray_icon_color,
             disable_tray: raw.disable_tray,
             use_dock_icon: raw.use_dock_icon,
             show_floating_window: raw.show_floating_window,
