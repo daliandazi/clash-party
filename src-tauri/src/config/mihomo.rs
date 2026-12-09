@@ -34,6 +34,17 @@ fn clone_default_sniffer() -> Value {
     clone_default_controled_mihomo_config()["sniffer"].clone()
 }
 
+/// 只给 DNS 配置补上缺失的默认字段，已有的值（用户改过的）保留不动。
+/// 与 TS 的 `deepMerge(defaultDns, currentDns)` 一致：默认值打底，当前值覆盖在上面。
+/// 之前写反了（默认值覆盖当前值），每次保存任何内核设置都会把 DNS 重置成默认。
+fn fill_dns_defaults(current: Option<&Value>) -> Value {
+    let mut dns = clone_default_dns();
+    if let Some(cur) = current.filter(|c| c.is_object()) {
+        crate::merge::deep_merge(&mut dns, cur, false);
+    }
+    dns
+}
+
 /// `mihomo.yaml` 路径（data_dir/mihomo.yaml）。
 fn mihomo_path(dir: &std::path::Path) -> std::path::PathBuf {
     data_dir_join(dir, "mihomo.yaml")
@@ -197,11 +208,7 @@ pub async fn patch_controled_mihomo_config_impl<R: Runtime>(
 
     // 控制系统对 DNS / sniff 的默认字段补全
     if control_dns {
-        if !next.get("dns").map(|d| d.is_object()).unwrap_or(false) {
-            next["dns"] = Value::Object(Default::default());
-        }
-        let default_dns = clone_default_dns();
-        crate::merge::deep_merge(&mut next["dns"], &default_dns, false);
+        next["dns"] = fill_dns_defaults(next.get("dns"));
     }
     if control_sniff && !next.get("sniffer").map(|d| d.is_object()).unwrap_or(false) {
         next["sniffer"] = clone_default_sniffer();
@@ -289,6 +296,28 @@ pub async fn set_controled_mihomo_ports<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fill_dns_defaults_keeps_user_values() {
+        let user = serde_json::json!({
+            "default-nameserver": ["9.9.9.9"],
+            "nameserver": ["https://example.com/dns-query"],
+            "ipv6": true
+        });
+        let dns = fill_dns_defaults(Some(&user));
+        // 用户的值不被默认值覆盖
+        assert_eq!(dns["default-nameserver"], serde_json::json!(["9.9.9.9"]));
+        assert_eq!(
+            dns["nameserver"],
+            serde_json::json!(["https://example.com/dns-query"])
+        );
+        assert_eq!(dns["ipv6"], true);
+        // 缺失的字段用默认值补上
+        assert_eq!(dns["enhanced-mode"], "fake-ip");
+        assert!(dns["fallback-filter"].is_object());
+        // 没有 dns 时整个用默认
+        assert_eq!(fill_dns_defaults(None), clone_default_dns());
+    }
 
     #[test]
     fn sanitizes_nan_and_string_ports_to_defaults() {

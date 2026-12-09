@@ -163,6 +163,21 @@ fn js_falsy(value: &Value) -> bool {
 /// 迁移：`migrateMihomoConfig` —— mihomo 配置默认值补齐。
 /// 对齐 TS 的 truthiness：空数组 `[]` 是 truthy，因此 `skip-auth-prefixes: []` 等
 /// 不会被打补丁覆盖；只有 null/缺失（以及 bind-address 的空串）才会补默认值。
+/// 引导 DNS 还是旧默认值（只有 `tls://223.5.5.5`）时返回替换后的 dns 配置，否则 None。
+fn migrate_bootstrap_dns(dns: Option<&Value>) -> Option<Value> {
+    let dns = dns?;
+    let list = dns.get("default-nameserver")?.as_array()?;
+    if list.len() != 1 || list[0].as_str() != Some("tls://223.5.5.5") {
+        return None;
+    }
+    let mut next = dns.clone();
+    next["default-nameserver"] = crate::template::default_controled_mihomo_config(
+        crate::template::current_platform(),
+    )["dns"]["default-nameserver"]
+        .clone();
+    Some(next)
+}
+
 async fn migrate_mihomo_config(
     app: &AppHandle<impl Runtime>,
     config: &Value,
@@ -234,6 +249,12 @@ async fn migrate_mihomo_config(
             obj.insert("device".into(), Value::String(default_device.into()));
         }
         patches.insert("tun".into(), tun);
+    }
+
+    // 旧默认引导 DNS 只有 `tls://223.5.5.5`（DoT 853 端口），这个端口被封的网络里所有域名都解析不了。
+    // 仍是旧默认值、用户没改过时换成新默认。
+    if let Some(dns) = migrate_bootstrap_dns(config.get("dns")) {
+        patches.insert("dns".into(), dns);
     }
 
     // 移除废弃配置（TS 用 undefined 丢键；这里用 null 等价，读端按 truthiness 判断）
@@ -384,6 +405,28 @@ pub async fn init_basic<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migrates_only_old_default_bootstrap_dns() {
+        let old = json!({ "enable": true, "default-nameserver": ["tls://223.5.5.5"] });
+        let next = migrate_bootstrap_dns(Some(&old)).expect("旧默认值要迁移");
+        assert_eq!(next["enable"], true);
+        let list = next["default-nameserver"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(!list.is_empty());
+        assert!(
+            list.iter()
+                .all(|v| !v.as_str().unwrap_or("").contains("://"))
+        );
+        // 用户改过的不动
+        let custom = json!({ "default-nameserver": ["tls://223.5.5.5", "8.8.8.8"] });
+        assert_eq!(migrate_bootstrap_dns(Some(&custom)), None);
+        let custom2 = json!({ "default-nameserver": ["1.1.1.1"] });
+        assert_eq!(migrate_bootstrap_dns(Some(&custom2)), None);
+        assert_eq!(migrate_bootstrap_dns(None), None);
+    }
 
     fn tmp_dir() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
