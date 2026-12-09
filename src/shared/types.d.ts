@@ -450,6 +450,8 @@ interface IAppConfig {
   showTraffic?: boolean
   disableTrayIconColor?: boolean
   customTrayIcon?: string
+  /** 猫头鹰图标 id（cool-1..6 / silly-1..6），缺省 silly-1 */
+  appIcon?: string
   customTrayIcons?: ICustomTrayIcons
   trayProxyGroupStyle?: 'default' | 'submenu'
   disableAnimations?: boolean

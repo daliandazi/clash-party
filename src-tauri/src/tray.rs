@@ -56,14 +56,6 @@ pub fn toggle_popover<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-const ICON_TEMPLATE: &[u8] = include_bytes!("../../resources/iconTemplate.png");
-
-#[cfg(not(target_os = "macos"))]
-const ICON_WHITE: &[u8] = include_bytes!("../../resources/icon.png");
-const ICON_BLUE: &[u8] = include_bytes!("../../resources/icon_blue.png");
-const ICON_GREEN: &[u8] = include_bytes!("../../resources/icon_green.png");
-const ICON_RED: &[u8] = include_bytes!("../../resources/icon_red.png");
-
 // ---------------------------------------------------------------------------
 // 纯函数（单测覆盖）
 // ---------------------------------------------------------------------------
@@ -132,42 +124,45 @@ fn mode_label(lang: &str, mode: &str) -> String {
     i18n::t(lang, key)
 }
 
-/// 托盘状态图标。macOS：未开代理用模板图（随菜单栏深浅色自适应），
-/// 开了系统代理 / TUN 用对应颜色的 png（蓝=系统代理，绿=TUN，红=两者），与 Electron 版一致。
-/// 之前 macOS 一律返回模板图，开代理后图标不变。
-fn icon_bytes(status: TrayIconStatus) -> &'static [u8] {
-    #[cfg(target_os = "macos")]
-    {
-        match status {
-            TrayIconStatus::White => ICON_TEMPLATE,
-            TrayIconStatus::Blue => ICON_BLUE,
-            TrayIconStatus::Green => ICON_GREEN,
-            TrayIconStatus::Red => ICON_RED,
-        }
+/// 托盘图标：选中的猫头鹰。没开系统代理也没开 TUN 时变灰、半透明，一眼看出代理没开。
+/// （之后会按状态换不同表情，见 docs/plans 里的图标计划。）
+fn owl_tray_image(
+    config: &AppConfig,
+    status: TrayIconStatus,
+) -> Option<tauri::image::Image<'static>> {
+    let icon = crate::owl_icons::resolve(config.app_icon.as_deref());
+    let img = image_from_bytes(icon.tray)?;
+    if status != TrayIconStatus::White || config.disable_tray_icon_color() {
+        return Some(img);
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        match status {
-            TrayIconStatus::White => ICON_WHITE,
-            TrayIconStatus::Blue => ICON_BLUE,
-            TrayIconStatus::Green => ICON_GREEN,
-            TrayIconStatus::Red => ICON_RED,
-        }
-    }
+    Some(dim_image(&img))
 }
 
-/// 彩色图不能当模板图（模板图会被系统染成单色）。
-pub fn icon_is_template(status: TrayIconStatus) -> bool {
-    cfg!(target_os = "macos") && status == TrayIconStatus::White
+/// 去色 + 半透明。
+fn dim_image(img: &tauri::image::Image<'_>) -> tauri::image::Image<'static> {
+    let mut rgba = img.rgba().to_vec();
+    for px in rgba.chunks_exact_mut(4) {
+        let l = (0.30 * px[0] as f32 + 0.59 * px[1] as f32 + 0.11 * px[2] as f32) as u8;
+        px[0] = l;
+        px[1] = l;
+        px[2] = l;
+        px[3] = (px[3] as f32 * 0.55) as u8;
+    }
+    tauri::image::Image::new_owned(rgba, img.width(), img.height())
 }
 
-fn set_status_icon<R: Runtime>(tray: &tauri::tray::TrayIcon<R>, status: TrayIconStatus) {
-    let Some(img) = image_from_bytes(icon_bytes(status)) else {
+fn set_status_icon<R: Runtime>(
+    tray: &tauri::tray::TrayIcon<R>,
+    config: &AppConfig,
+    status: TrayIconStatus,
+) {
+    let Some(img) = owl_tray_image(config, status) else {
         return;
     };
+    // 彩色图不能当模板图（模板图会被系统染成单色）
     #[cfg(target_os = "macos")]
     {
-        let _ = tray.set_icon_with_as_template(Some(img), icon_is_template(status));
+        let _ = tray.set_icon_with_as_template(Some(img), false);
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -258,12 +253,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
         return Ok(());
     }
 
-    let status = if config.disable_tray_icon_color() {
-        TrayIconStatus::White
-    } else {
-        current_status(app)
-    };
-    let image = image_from_bytes(icon_bytes(status)).ok_or("tray icon load failed")?;
+    let image = owl_tray_image(&config, current_status(app)).ok_or("tray icon load failed")?;
 
     // 没有右键菜单：弹窗就是整个 app 的界面，左右键都打开 / 收起弹窗
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -272,7 +262,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
 
     #[cfg(target_os = "macos")]
     {
-        builder = builder.icon_as_template(icon_is_template(status));
+        builder = builder.icon_as_template(false);
     }
 
     let tray = builder.build(app)?;
@@ -302,6 +292,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
     }
 
     refresh_tray_icon(app);
+    apply_dock_icon(app);
     Ok(())
 }
 
@@ -340,12 +331,7 @@ pub fn refresh_tray_icon<R: Runtime>(app: &AppHandle<R>) {
         }
     }
 
-    let final_status = if config.disable_tray_icon_color() {
-        TrayIconStatus::White
-    } else {
-        status
-    };
-    set_status_icon(&tray, final_status);
+    set_status_icon(&tray, &config, status);
     let _ = tray.set_tooltip(Some(build_tooltip(&config, &mihomo, false)));
 }
 
@@ -457,13 +443,28 @@ pub fn update_tray_icon_immediate<R: Runtime>(
         }
     }
 
-    let final_status = if config.disable_tray_icon_color() {
-        TrayIconStatus::White
-    } else {
-        status
-    };
-    set_status_icon(&tray, final_status);
+    set_status_icon(&tray, &config, status);
     let _ = tray.set_tooltip(Some(tooltip(false)));
+}
+
+/// 切换猫头鹰图标：写配置，刷新托盘和 Dock 图标。
+#[tauri::command]
+pub async fn set_app_icon<R: Runtime>(app: AppHandle<R>, id: String) -> Result<(), String> {
+    if !crate::owl_icons::OWL_ICONS.iter().any(|i| i.id == id) {
+        return Err(format!("unknown icon: {id}"));
+    }
+    crate::config::app::patch_app_config_impl(&app, serde_json::json!({ "appIcon": id })).await?;
+    refresh_tray_icon(&app);
+    apply_dock_icon(&app);
+    crate::events::notify(&app, "appConfigUpdated");
+    Ok(())
+}
+
+/// 按当前配置设置 Dock 图标（AppKit 要在主线程）。
+pub fn apply_dock_icon<R: Runtime>(app: &AppHandle<R>) {
+    let (config, _, _) = load_config(app);
+    let icon = crate::owl_icons::resolve(config.app_icon.as_deref());
+    let _ = app.run_on_main_thread(move || crate::owl_icons::apply_dock_icon(icon));
 }
 
 /// 前端 `bridge.send('trayIconUpdate', png, enabled)` 路由过来的命令。
@@ -524,22 +525,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn status_icons_differ_and_only_idle_is_template() {
-        // 开代理 / TUN 后图标必须变化（之前 macOS 一律用模板图，开了代理看不出来）
-        let idle = icon_bytes(TrayIconStatus::White);
-        for s in [
-            TrayIconStatus::Blue,
-            TrayIconStatus::Green,
-            TrayIconStatus::Red,
-        ] {
-            assert_ne!(icon_bytes(s), idle, "{s:?} 应与未开代理的图标不同");
-            assert!(!icon_is_template(s), "{s:?} 彩色图不能当模板图");
-            assert!(image_from_bytes(icon_bytes(s)).is_some());
-        }
-        assert_eq!(
-            icon_is_template(TrayIconStatus::White),
-            cfg!(target_os = "macos")
-        );
+    fn tray_uses_selected_owl_and_dims_when_idle() {
+        let mut cfg = AppConfig::default();
+        let on = owl_tray_image(&cfg, TrayIconStatus::Blue).expect("默认图标可解码");
+        let off = owl_tray_image(&cfg, TrayIconStatus::White).expect("默认图标可解码");
+        assert_eq!((on.width(), on.height()), (off.width(), off.height()));
+        // 没开代理：变灰（RGB 相等）且更透明
+        let mid =
+            (off.width() as usize * (off.height() as usize / 2) + off.width() as usize / 2) * 4;
+        let px = &off.rgba()[mid..mid + 4];
+        assert_eq!(px[0], px[1]);
+        assert_eq!(px[1], px[2]);
+        assert!(px[3] < on.rgba()[mid + 3]);
+        // 关闭托盘彩色时不变灰
+        cfg.disable_tray_icon_color = Some(true);
+        let plain = owl_tray_image(&cfg, TrayIconStatus::White).expect("可解码");
+        assert_eq!(plain.rgba(), on.rgba());
+        // 选了别的图标就用别的图标
+        cfg.app_icon = Some("cool-3".into());
+        let cool = owl_tray_image(&cfg, TrayIconStatus::Blue).expect("可解码");
+        assert_ne!(cool.rgba(), on.rgba());
     }
 
     #[test]

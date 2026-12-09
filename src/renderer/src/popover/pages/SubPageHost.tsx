@@ -24,7 +24,8 @@ const PAGES: Record<SubPageId, React.LazyExoticComponent<React.FC>> = {
   sysproxy: lazy(() => import('./SysproxyPage')),
   tun: lazy(() => import('./TunPage')),
   dns: lazy(() => import('./DnsPage')),
-  sniffer: lazy(() => import('./SnifferPage'))
+  sniffer: lazy(() => import('./SnifferPage')),
+  appicon: lazy(() => import('./AppIconPage'))
 }
 
 const SubPageHost: React.FC<{ page: SubPageId }> = ({ page }) => {

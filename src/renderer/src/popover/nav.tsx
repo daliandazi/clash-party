@@ -24,6 +24,7 @@ export type SubPageId =
   | 'tun'
   | 'dns'
   | 'sniffer'
+  | 'appicon'
 
 interface NavValue {
   page: SubPageId | null

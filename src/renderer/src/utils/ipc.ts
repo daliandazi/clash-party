@@ -169,6 +169,10 @@ export interface IpcApi {
   openUrl: (url: string) => Promise<void>
   queryTraffic: (start: number, end: number) => Promise<import('./db').DataUsageLog[]>
   clearTraffic: () => Promise<void>
+  listAppIcons: () => Promise<
+    { id: string; group: 'cool' | 'silly'; name: string; image: string }[]
+  >
+  setAppIcon: (id: string) => Promise<void>
 }
 
 // 使用 Proxy 自动生成 IPC 调用
@@ -312,7 +316,9 @@ export const IPC_API_CHANNELS: readonly string[] = [
   'closeEditor',
   'openUrl',
   'queryTraffic',
-  'clearTraffic'
+  'clearTraffic',
+  'listAppIcons',
+  'setAppIcon'
 ]
 
 // 导出所有 IPC 方法
@@ -461,7 +467,9 @@ export const {
   closeEditor,
   openUrl,
   queryTraffic,
-  clearTraffic
+  clearTraffic,
+  listAppIcons,
+  setAppIcon
 } = ipc
 
 // platform 需要重命名导出

@@ -1,0 +1,42 @@
+/* 图标选择：每行 3 个，选中项加强调色描边 + 底色。 */
+.appicon-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 8px;
+}
+.appicon-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text2);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.appicon-item:hover {
+  background: var(--fill, rgba(127, 127, 127, 0.1));
+}
+.appicon-item img {
+  width: 64px;
+  height: 64px;
+  border-radius: 15px;
+  transition: transform 0.15s;
+}
+.appicon-item:active img {
+  transform: scale(0.94);
+}
+.appicon-item.selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.appicon-item.selected img {
+  box-shadow: 0 0 0 2.5px var(--accent);
+}

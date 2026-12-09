@@ -98,6 +98,7 @@ const SettingsTab: React.FC = () => {
       <div className="group-title">应用</div>
       <div className="card">
         <Cell glyph="gear" color="#8e8e93" title="通用" onClick={sub('general')} />
+        <Cell glyph="res" color="#bf5af2" title="图标" onClick={sub('appicon')} />
         <Cell glyph="gear" color="#5856d6" title="快捷键" onClick={sub('shortcuts')} />
         <Cell glyph="res" color="#007aff" title="备份与同步" onClick={sub('backup')} />
       </div>

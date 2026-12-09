@@ -38,6 +38,7 @@ describe('resolveRustRoute', () => {
       ['platform', 'get_platform'],
       ['closeEditor', 'close_editor'],
       ['clearTraffic', 'clear_traffic'],
+      ['listAppIcons', 'list_app_icons'],
       ['relaunchApp', 'relaunch_app'],
       ['quitApp', 'quit_app']
     ]) {

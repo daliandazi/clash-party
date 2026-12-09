@@ -39,6 +39,8 @@ const routes: Record<string, { command: string; args: ArgMapper }> = {
   openUrl: { command: 'open_url', args: ([url]) => ({ url }) },
   queryTraffic: { command: 'query_traffic', args: ([start, end]) => ({ start, end }) },
   clearTraffic: { command: 'clear_traffic', args: noArgs },
+  listAppIcons: { command: 'list_app_icons', args: noArgs },
+  setAppIcon: { command: 'set_app_icon', args: ([id]) => ({ id }) },
   getRuleStr: { command: 'get_rule_str', args: ([id]) => ({ id }) },
   setRuleStr: { command: 'set_rule_str', args: ([id, str]) => ({ id, str }) },
   getOverride: { command: 'get_override', args: ([id, ext]) => ({ id, ext }) },

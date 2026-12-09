@@ -220,6 +220,10 @@ async function mockInvoke<T>(command: string, args?: unknown): Promise<T> {
       } as T
     case 'measure_latency_cmd':
       return (60 + Math.round(Math.random() * 80)) as T
+    case 'list_app_icons':
+      return MOCK_ICONS as T
+    case 'set_app_icon':
+      return undefined as T
     case 'get_plugin_config':
       return { items: [] } as T
     case 'get_auto_proxy_switch_state_cmd':
@@ -287,6 +291,27 @@ function mockListen<T>(
 }
 
 /** 准备模拟 bridge（需在渲染前调用）。 */
+const MOCK_ICON_NAMES: [string, 'cool' | 'silly', string][] = [
+  ['silly-1', 'silly', '斗鸡眼'],
+  ['silly-2', 'silly', '大小眼'],
+  ['silly-3', 'silly', '震惊'],
+  ['silly-4', 'silly', '歪头'],
+  ['silly-5', 'silly', '睡懵'],
+  ['silly-6', 'silly', '吐舌'],
+  ['cool-1', 'cool', '墨镜'],
+  ['cool-2', 'cool', '飞行镜'],
+  ['cool-3', 'cool', '发光面罩'],
+  ['cool-4', 'cool', '白眼'],
+  ['cool-5', 'cool', '耳机'],
+  ['cool-6', 'cool', '忍者']
+]
+const MOCK_ICONS = MOCK_ICON_NAMES.map(([id, group, name]) => ({
+  id,
+  group,
+  name,
+  image: `/mock-icons/${id}.png`
+}))
+
 export function setupMockBridge(): void {
   if (window.__TAURI__) return
   window.__TAURI__ = {

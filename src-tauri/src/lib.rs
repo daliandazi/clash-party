@@ -31,6 +31,7 @@ mod mihomo_api;
 mod misc;
 mod network;
 mod network_watch;
+mod owl_icons;
 mod pac;
 mod paths;
 mod permissions;
@@ -132,6 +133,8 @@ pub fn run() {
             files::get_work_file_str,
             files::set_work_file_str,
             tray::update_tray_icon,
+            tray::set_app_icon,
+            owl_icons::list_app_icons,
             tray::update_tray_icon_immediate,
             tray::tray_traffic_icon,
             tray::copy_env,
