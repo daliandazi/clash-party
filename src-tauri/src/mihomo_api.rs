@@ -1275,7 +1275,7 @@ pub async fn get_tray_icon_status<R: Runtime>(app: &AppHandle<R>) -> Result<Valu
 // 节点侧辅助（hasCoreProcess 由 Rust core_manager 承担；getRuntimeConfig 已迁到 Rust）
 // ---------------------------------------------------------------------------
 
-async fn restart_core_from_app() -> Result<(), String> {
+pub(crate) async fn restart_core_from_app() -> Result<(), String> {
     match crate::events::latest_app_handle() {
         Some(app) => crate::core_manager::restart_core(app, false).await,
         None => Err("No app handle available for restartCore".into()),

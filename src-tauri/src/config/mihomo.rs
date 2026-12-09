@@ -219,7 +219,7 @@ pub async fn patch_controled_mihomo_config_impl<R: Runtime>(
         .await
         .map_err(|e| format!("generateProfile: {e}"))?;
 
-    store_and_write(mihomo_store(), &path, next).await?;
+    store_and_write(mihomo_store(), &path, next.clone()).await?;
 
     if restore_dns_state {
         let control_dns_before_pause = control_dns_before_pause.unwrap_or(false);
@@ -233,6 +233,40 @@ pub async fn patch_controled_mihomo_config_impl<R: Runtime>(
     // 热更新内核（副作用已迁到 Rust 的 mihomo_api），失败不影响主流程
     let _ = crate::mihomo_api::patch_mihomo_config(next_patch.clone()).await;
 
+    // 打开 TUN：热更新经常不生效（内核报 operation not permitted 后 tun 保持关闭，
+    // 运行时配置里 tun.enable 仍是 false），这时按完整配置重启一次内核。
+    // 重启后还是起不来，就把开关关回去并报错，不让界面停在「开着」但实际没开的状态。
+    if next_patch
+        .get("tun")
+        .and_then(|t| t.get("enable"))
+        .and_then(|v| v.as_bool())
+        == Some(true)
+        && !runtime_tun_enabled().await
+    {
+        log::warn!("TUN did not start after hot patch; restarting core");
+        if let Err(e) = crate::mihomo_api::restart_core_from_app().await {
+            log::error!("Restart core for TUN failed: {e}");
+        }
+        if !runtime_tun_enabled().await {
+            log::error!("TUN still not running after core restart; turning TUN off");
+            let mut off = next.clone();
+            off["tun"]["enable"] = serde_json::json!(false);
+            let _ =
+                crate::factory::generate_profile_impl(app, Some(off.clone()), Default::default())
+                    .await;
+            store_and_write(mihomo_store(), &path, off).await?;
+            let _ = crate::mihomo_api::patch_mihomo_config(
+                serde_json::json!({ "tun": { "enable": false } }),
+            )
+            .await;
+            emit_controled_mihomo_config_updated(app);
+            return Err(
+                "虚拟网卡没能启动：内核没有创建网卡的权限。请在「设置 → 虚拟网卡设置」里重新授权内核后再试。"
+                    .into(),
+            );
+        }
+    }
+
     // log-level 改变时重连日志流
     if next_patch.get("log-level").is_some() {
         crate::mihomo_api::start_stream(crate::mihomo_api::StreamKind::Logs).await;
@@ -243,6 +277,26 @@ pub async fn patch_controled_mihomo_config_impl<R: Runtime>(
 
     emit_controled_mihomo_config_updated(app);
     Ok(())
+}
+
+/// 内核运行时 TUN 是否真的开着（等它最多约 3 秒：开 TUN 要建网卡、设路由）。
+async fn runtime_tun_enabled() -> bool {
+    for _ in 0..6 {
+        let on = crate::mihomo_api::get_mihomo_runtime_config()
+            .await
+            .ok()
+            .and_then(|c| {
+                c.get("tun")
+                    .and_then(|t| t.get("enable"))
+                    .and_then(|v| v.as_bool())
+            })
+            .unwrap_or(false);
+        if on {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    false
 }
 
 /// `patchControledMihomoConfig` channel。
