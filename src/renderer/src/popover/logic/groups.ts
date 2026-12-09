@@ -174,6 +174,14 @@ export function orderNodesForDelayTest(
 /** 打开弹窗时自动测速的结果过期时间。 */
 export const AUTO_TEST_STALE_MS = 5 * 60 * 1000
 
+/** 内核启动后多久才自动测速：刚启动时 DNS / 出站还没热起来，马上测会误判一批超时。 */
+export const AUTO_TEST_WARMUP_SECS = 8
+
+/** 距内核预热完成还要等多少毫秒（0 = 已就绪）。 */
+export function autoTestWarmupWait(uptimeSecs: number): number {
+  return Math.max(0, AUTO_TEST_WARMUP_SECS - uptimeSecs) * 1000
+}
+
 /**
  * 打开弹窗时是否自动测速：还没有任何成功结果（刚启动、内核重启、上次全超时）就测；
  * 否则距上次测速超过 AUTO_TEST_STALE_MS 再测，避免每次打开都跑一遍。

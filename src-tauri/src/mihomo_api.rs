@@ -1030,6 +1030,12 @@ pub fn provider_map_for_group(
     out
 }
 
+/// 第一轮超时的节点要不要补测：有超时就补测，但全部超时（多半是网络断了）时不补，免得白等一轮。
+/// 只测一个节点（点当前节点单测）时也补测，单测误判超时最显眼。
+fn should_retry_failed(failed: usize, total: usize) -> bool {
+    failed > 0 && (failed < total || total == 1)
+}
+
 pub async fn mihomo_group_delay_batch<R: Runtime>(
     app: &AppHandle<R>,
     group: &str,
@@ -1048,6 +1054,7 @@ pub async fn mihomo_group_delay_batch<R: Runtime>(
     let app = app.clone();
     let test_url_owned = test_url.clone();
 
+    let names_len = names.len();
     let futures = names.into_iter().map(|name| {
         let app = app.clone();
         let results = results.clone();
@@ -1103,6 +1110,43 @@ pub async fn mihomo_group_delay_batch<R: Runtime>(
     let results_all = futures_util::future::join_all(futures).await;
     // join_all 里的错误不打断批次，但告知调用方失败过一次
     let _had_error = results_all.iter().any(|r| r.is_err());
+
+    // 第一轮超时的节点再测一次：刚启动 / 刚换网络时，内核的 DNS、出站连接还没热起来，
+    // 第一轮常有一批节点（包括当前节点）误判超时，过几秒再测就正常。两次都超时才算超时。
+    let failed: Vec<String> = results
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(_, d)| **d == 0)
+        .map(|(n, _)| n.clone())
+        .collect();
+    if should_retry_failed(failed.len(), names_len) {
+        let retries = failed.into_iter().map(|name| {
+            let results = results.clone();
+            let test_url = test_url_owned.clone();
+            let providers = providers.clone();
+            async move {
+                let _guard = delay_sem().acquire().await.map_err(|e| e.to_string())?;
+                let provider = providers.get(&name).cloned();
+                let single = proxy_delay_request(&name, test_url.clone(), timeout, provider).await;
+                let delay = single
+                    .as_ref()
+                    .ok()
+                    .and_then(|v| v.get("delay"))
+                    .and_then(|d| d.as_u64())
+                    .unwrap_or(0);
+                if delay > 0 {
+                    results
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(name.clone(), delay);
+                    crate::delay_cache::record_proxy_delay(&name, &test_url, &single);
+                }
+                Ok::<(), String>(())
+            }
+        });
+        let _ = futures_util::future::join_all(retries).await;
+    }
 
     let snapshot = results
         .lock()
@@ -1719,6 +1763,16 @@ pub async fn get_tray_icon_status_cmd<R: Runtime>(app: AppHandle<R>) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retries_failed_nodes_unless_everything_failed() {
+        assert!(!should_retry_failed(0, 94));
+        assert!(should_retry_failed(6, 94));
+        // 全部超时：网络多半断了，不再白等一轮
+        assert!(!should_retry_failed(94, 94));
+        // 单测一个节点超时：补测
+        assert!(should_retry_failed(1, 1));
+    }
 
     #[test]
     fn batch_delay_uses_provider_for_provider_nodes_only() {

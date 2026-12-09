@@ -23,6 +23,8 @@ import {
   prioritizeRegion,
   progressDone,
   shouldAutoTest,
+  autoTestWarmupWait,
+  AUTO_TEST_WARMUP_SECS,
   startProgress
 } from './logic/groups'
 import type { PopoverGroup, TestProgress } from './logic/groups'
@@ -339,7 +341,24 @@ export function usePopoverConnection(): PopoverConnection {
     const hasAlive = realNodes.some((n) => (delayMap[n.name] ?? n.delay) > 0)
     if (!shouldAutoTest(hasAlive, lastAutoTestRef.current, Date.now())) return
     // 自动测速也优先测用户正在看的地区（地区不存在时 prioritizeRegion 不会改变顺序）
-    void testAll(regionFilter === 'all' ? undefined : regionFilter)
+    const region = regionFilter === 'all' ? undefined : regionFilter
+    // 内核刚启动时先等它预热，否则第一轮会误判一批超时
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let cancelled = false
+    coreUptimeSecs()
+      .then((s) => {
+        if (cancelled) return
+        const wait = autoTestWarmupWait(s ?? AUTO_TEST_WARMUP_SECS)
+        if (wait === 0) void testAll(region)
+        else timer = setTimeout(() => void testAll(region), wait)
+      })
+      .catch(() => {
+        if (!cancelled) void testAll(region)
+      })
+    return () => {
+      cancelled = true
+      if (timer) clearTimeout(timer)
+    }
     // 只在弹窗打开 / 主组就绪时判断一次，测速结果更新不应再次触发
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [popoverVisible, primary?.name, realNodes.length])

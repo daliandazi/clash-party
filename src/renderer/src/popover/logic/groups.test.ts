@@ -7,6 +7,7 @@ import {
   startProgress,
   prioritizeRegion,
   shouldAutoTest,
+  autoTestWarmupWait,
   filterRealNodes,
   filterProxyNodes,
   groupNodesByRegion,
@@ -229,5 +230,16 @@ describe('测速进度', () => {
   })
   it('没有进行中的测速时忽略结果', () => {
     expect(applyProgress(null, ['a'])).toBeNull()
+  })
+})
+
+describe('autoTestWarmupWait', () => {
+  it('内核刚启动时等到预热完成', () => {
+    expect(autoTestWarmupWait(0)).toBe(8000)
+    expect(autoTestWarmupWait(5)).toBe(3000)
+  })
+  it('已运行足够久就不等', () => {
+    expect(autoTestWarmupWait(8)).toBe(0)
+    expect(autoTestWarmupWait(3600)).toBe(0)
   })
 })
