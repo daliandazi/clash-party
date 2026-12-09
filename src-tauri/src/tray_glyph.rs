@@ -10,7 +10,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TrayState {
     On,
     Off,
@@ -68,24 +68,27 @@ pub fn core_error() -> bool {
 }
 
 /// 菜单栏当前是不是深色（看托盘按钮自己的外观，跟随壁纸着色 / 系统深色模式）。必须在主线程调用。
+///
+/// 菜单栏外观是 `NSAppearanceNameVibrantDark` / `VibrantLight`（不是 Aqua / DarkAqua 那一族，
+/// 用 bestMatchFromAppearancesWithNames 匹配 Aqua 系会一律落到浅色），所以直接看名字里有没有 Dark。
+/// 按钮刚创建、还没显示到菜单栏时外观是默认浅色，要显示后再读（见 tray::setup_tray 的延迟刷新）。
 #[cfg(target_os = "macos")]
 pub fn menu_bar_is_dark(item: &objc2_app_kit::NSStatusItem) -> bool {
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{
-        NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    };
-    use objc2_foundation::NSArray;
+    use objc2_app_kit::NSAppearanceCustomization;
     let Some(mtm) = MainThreadMarker::new() else {
         return true;
     };
     let Some(button) = item.button(mtm) else {
         return true;
     };
-    let appearance = button.effectiveAppearance();
-    let names = unsafe { NSArray::from_slice(&[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]) };
-    appearance
-        .bestMatchFromAppearancesWithNames(&names)
-        .is_some_and(|n| unsafe { &*n == NSAppearanceNameDarkAqua })
+    is_dark_appearance_name(&button.effectiveAppearance().name().to_string())
+}
+
+/// 外观名是不是深色：`NSAppearanceNameDarkAqua` / `NSAppearanceNameVibrantDark` /
+/// `NSAppearanceNameAccessibilityHighContrastVibrantDark` 等都含 Dark。
+pub fn is_dark_appearance_name(name: &str) -> bool {
+    name.contains("Dark")
 }
 
 #[cfg(test)]
@@ -108,6 +111,17 @@ mod tests {
             assert_ne!(bytes(s, false), bytes(s, true), "{s:?} 深浅两套应不同");
         }
         assert_ne!(bytes(TrayState::On, false), bytes(TrayState::Off, false));
+    }
+
+    #[test]
+    fn appearance_names() {
+        assert!(is_dark_appearance_name("NSAppearanceNameVibrantDark"));
+        assert!(is_dark_appearance_name("NSAppearanceNameDarkAqua"));
+        assert!(is_dark_appearance_name(
+            "NSAppearanceNameAccessibilityHighContrastVibrantDark"
+        ));
+        assert!(!is_dark_appearance_name("NSAppearanceNameVibrantLight"));
+        assert!(!is_dark_appearance_name("NSAppearanceNameAqua"));
     }
 
     #[test]

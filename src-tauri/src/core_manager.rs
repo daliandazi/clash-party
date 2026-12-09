@@ -1022,6 +1022,8 @@ async fn start_api_streams() {
 
 fn complete_core_startup(app: &tauri::AppHandle, log_level: &str) {
     mark_core_ready();
+    // 内核就绪：托盘从启动时的出错表情换成真实状态
+    crate::tray::refresh_tray_icon(app);
     crate::events::notify(app, "groupsUpdated");
     crate::events::notify(app, "rulesUpdated");
     // 运行时配置同步到 Gist（已迁到 Rust），并 patch log-level（对照 TS）。
@@ -1283,6 +1285,8 @@ async fn start_prepared_core(
             status.as_ref().ok().map(|s| s.code())
         );
         set_child_pid(None);
+        // 内核退出：托盘换成出错表情（重启成功后 complete_core_startup 会换回来）
+        crate::tray::refresh_tray_icon(&app_for_monitor);
         if !should_auto_restart(phase(), is_restarting()) {
             return;
         }

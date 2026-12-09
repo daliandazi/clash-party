@@ -134,12 +134,28 @@ fn tray_state(sys_proxy: bool, tun: bool) -> crate::tray_glyph::TrayState {
 fn set_status_icon<R: Runtime>(tray: &tauri::tray::TrayIcon<R>, sys_proxy: bool, tun: bool) {
     let state = tray_state(sys_proxy, tun);
     let tray2 = tray.clone();
+    // 记录状态变化，方便事后从日志看托盘为什么显示成某个表情
+    {
+        static LAST: std::sync::Mutex<Option<(crate::tray_glyph::TrayState, bool)>> =
+            std::sync::Mutex::new(None);
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        let key = (state, crate::core_manager::has_core_process());
+        if *last != Some(key) {
+            log::info!(
+                "Tray icon state: {state:?} (sysproxy={sys_proxy}, tun={tun}, core_running={}, core_error={})",
+                key.1,
+                crate::tray_glyph::core_error()
+            );
+            *last = Some(key);
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         let _ = tray.with_inner_tray_icon(move |inner| {
             let dark = inner
                 .ns_status_item()
                 .is_none_or(|item| crate::tray_glyph::menu_bar_is_dark(&item));
+            log::debug!("Tray icon {state:?}, menu bar dark={dark}");
             if let Some(img) = image_from_bytes(crate::tray_glyph::bytes(state, dark)) {
                 let _ = tray2.set_icon_with_as_template(Some(img), false);
             }
@@ -288,6 +304,12 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::err
     }
 
     refresh_tray_icon(app);
+    // 托盘按钮显示到菜单栏之后外观才是菜单栏真实的深浅色，稍后再按真实外观刷新一次
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        refresh_tray_icon(&handle);
+    });
     apply_dock_icon(app);
     Ok(())
 }
