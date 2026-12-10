@@ -265,7 +265,7 @@ const TunPage: React.FC = () => {
         footer={
           hasInvalidExcludeAddress
             ? '含有无效网段时该排除列表不会被保存，请先修正或删除。'
-            : undefined
+            : 'Tailscale 的网段（100.64.0.0/10、fd7a:115c:a1e0::/48）已自动排除，不用再填。'
         }
       >
         <ListField

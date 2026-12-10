@@ -168,6 +168,39 @@ fn clean_dns_hijack_and_lan_allowed_ips(profile: &mut Value, control_dns: bool) 
     }
 }
 
+/// Tailscale 的地址段（CGNAT 100.64.0.0/10 + Tailscale 的 IPv6 ULA）。
+const TAILSCALE_ROUTE_EXCLUDES: [&str; 2] = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"];
+
+/// TUN 开启时把 Tailscale 地址段排除出 TUN 路由，否则 TUN 拆分出的更细路由（100.64/11 等）
+/// 会盖过 Tailscale 自己的 100.64/10，发往 tailnet 机器的包进了 TUN、从物理网卡直连出去，
+/// 结果丢包或很慢（远程 SSH 打字卡）。只在生成运行时配置时加，不改用户在设置里填的列表。
+fn ensure_tailscale_tun_exclude(profile: &mut Value) {
+    let Some(tun) = profile.get_mut("tun").and_then(|t| t.as_object_mut()) else {
+        return;
+    };
+    if tun.get("enable").and_then(|v| v.as_bool()) != Some(true) {
+        return;
+    }
+    let list = tun
+        .entry("route-exclude-address")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if !list.is_array() {
+        *list = Value::Array(Vec::new());
+    }
+    let Some(arr) = list.as_array_mut() else {
+        return;
+    };
+    for cidr in TAILSCALE_ROUTE_EXCLUDES {
+        let present = arr
+            .iter()
+            .filter_map(|v| v.as_str())
+            .any(|s| s.trim().eq_ignore_ascii_case(cidr));
+        if !present {
+            arr.push(Value::String(cidr.to_string()));
+        }
+    }
+}
+
 /// 智能覆写启用且 TUN 开启时，把代理服务器 IP 加入 route-exclude-address。
 /// 返回本次新增的 CIDR 列表（对照 `ensureSmartProxyServerTunExclude`）。
 fn ensure_smart_proxy_server_tun_exclude(profile: &mut Value, enabled: bool) -> Vec<String> {
@@ -840,6 +873,8 @@ pub async fn generate_profile_impl<R: Runtime>(
     // 并删除空的 lan-allowed-ips（对照 TS 的 truthiness / `?.length` 语义）。
     clean_dns_hijack_and_lan_allowed_ips(&mut profile, control_dns);
 
+    ensure_tailscale_tun_exclude(&mut profile);
+
     let added = ensure_smart_proxy_server_tun_exclude(&mut profile, !smart_ids.is_empty());
     if !added.is_empty() {
         log::info!("Added Smart Override proxy server TUN route excludes {added:?}");
@@ -1113,6 +1148,35 @@ mod tests {
         assert_eq!(ip_version("::1"), Some(6));
         assert_eq!(ip_version("[::1]"), Some(6));
         assert_eq!(ip_version("example.com"), None);
+    }
+
+    #[test]
+    fn tailscale_ranges_excluded_only_when_tun_on() {
+        let mut on = json!({"tun": {"enable": true, "route-exclude-address": ["100.100.6.0/16"]}});
+        ensure_tailscale_tun_exclude(&mut on);
+        assert_eq!(
+            on["tun"]["route-exclude-address"],
+            json!(["100.100.6.0/16", "100.64.0.0/10", "fd7a:115c:a1e0::/48"])
+        );
+        // 重复调用不会重复添加
+        ensure_tailscale_tun_exclude(&mut on);
+        assert_eq!(
+            on["tun"]["route-exclude-address"]
+                .as_array()
+                .map(|a| a.len()),
+            Some(3)
+        );
+        // 没有列表时补上
+        let mut bare = json!({"tun": {"enable": true}});
+        ensure_tailscale_tun_exclude(&mut bare);
+        assert_eq!(
+            bare["tun"]["route-exclude-address"],
+            json!(["100.64.0.0/10", "fd7a:115c:a1e0::/48"])
+        );
+        // TUN 关闭时不动
+        let mut off = json!({"tun": {"enable": false, "route-exclude-address": []}});
+        ensure_tailscale_tun_exclude(&mut off);
+        assert_eq!(off["tun"]["route-exclude-address"], json!([]));
     }
 
     #[test]
