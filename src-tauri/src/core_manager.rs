@@ -123,6 +123,52 @@ fn should_auto_restart(phase: Phase, restarting: bool) -> bool {
     phase == Phase::Ready && !restarting
 }
 
+/// 内核启动后不到这么久就退出，算一次「快速退出」。
+const FAST_EXIT_SECS: u64 = 10;
+
+/// 内核代数：每次启动 +1。退出监听只在「自己这一代还是最新」时才自动重启，
+/// 避免旧内核的退出通知在新内核已经起来之后才到、又把新内核停掉（重启风暴的来源）。
+static CORE_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn next_core_generation() -> u64 {
+    CORE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+}
+
+fn current_core_generation() -> u64 {
+    CORE_GENERATION.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 这次退出是否还需要自动重启：必须是本次启动的那一代，且没有更新的内核已启动。
+pub fn should_restart_on_exit(my_generation: u64, latest_generation: u64) -> bool {
+    my_generation == latest_generation
+}
+
+/// 连续快速退出的次数（超过 FAST_EXIT_SECS 正常运行时清零）。
+static FAST_EXITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// 记一次内核退出，返回连续快速退出的次数。跑够久就清零。
+async fn record_core_exit(uptime: Option<u64>) -> u32 {
+    use std::sync::atomic::Ordering;
+    if uptime.is_none_or(|s| s >= FAST_EXIT_SECS) {
+        FAST_EXITS.store(0, Ordering::Relaxed);
+        return 0;
+    }
+    FAST_EXITS.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// 连续快速退出这么多次后不再自动重启，避免无限循环空转（用户可手动重启内核）。
+const MAX_FAST_EXITS: u32 = 8;
+
+/// 自动重启前的等待：首次 300ms，之后 300ms 起翻倍，最多 30 秒。
+pub fn restart_backoff(consecutive_fast_exits: u32) -> Duration {
+    if consecutive_fast_exits <= 1 {
+        return Duration::from_millis(300);
+    }
+    let exp = (consecutive_fast_exits - 1).min(7);
+    let ms = 300u64.saturating_mul(1u64 << exp).min(30_000);
+    Duration::from_millis(ms)
+}
+
 fn set_restarting(v: bool) {
     if let Ok(mut s) = STATE.lock() {
         s.restarting = v;
@@ -291,7 +337,15 @@ async fn write_core_pid_file(data_dir: &Path, pid: Option<u32>) {
             .await;
 }
 
-async fn stop_pid_file_core(data_dir: &Path) {
+/// pid 文件里的进程是否该被这次停止操作杀掉。
+///
+/// `stopped_pid` 是本次实际停掉的内核。文件里如果已经是另一个 pid（并发的重启刚写进去的
+/// 新内核），就不能杀，否则两个重启路径会互相打断，陷入无限重启。
+pub fn should_kill_pid_file_core(file_pid: u32, stopped_pid: Option<u32>, alive: bool) -> bool {
+    alive && (file_pid == 0 || stopped_pid.is_none_or(|p| p == file_pid))
+}
+
+async fn stop_pid_file_core(data_dir: &Path, stopped_pid: Option<u32>) {
     let pid_path = core_pid_path(data_dir);
     if !pid_path.exists() {
         return;
@@ -301,6 +355,11 @@ async fn stop_pid_file_core(data_dir: &Path) {
         .unwrap_or_default();
     let pid: i64 = content.trim().parse().unwrap_or(0);
     if pid > 0 {
+        let alive = process_alive(pid as u32).await;
+        if !should_kill_pid_file_core(pid as u32, stopped_pid, alive) {
+            log::info!("PID {pid} in pid file is a newer core, leaving it alone");
+            return;
+        }
         let owned =
             crate::core_process::verify_process_owner(pid as u32, &CORE_PROCESS_NAMES).await;
         if owned {
@@ -697,7 +756,7 @@ async fn prepare_core(
         if !skip_stop && has_core_process() {
             stop_core_internal(app, &data_dir, false).await?;
         } else {
-            stop_pid_file_core(&data_dir).await;
+            stop_pid_file_core(&data_dir, None).await;
         }
         prepare_core_runtime(app, &data_dir, &config).await?;
     }
@@ -1278,6 +1337,7 @@ async fn start_prepared_core(
 
     // 监控子进程退出：清理 pid 并在非预期退出时自动重启。
     let app_for_monitor = app.clone();
+    let generation = next_core_generation();
     tauri::async_runtime::spawn(async move {
         let status = proc.wait().await;
         log::info!(
@@ -1288,6 +1348,39 @@ async fn start_prepared_core(
         // 内核退出：托盘换成出错表情（重启成功后 complete_core_startup 会换回来）
         crate::tray::refresh_tray_icon(&app_for_monitor);
         if !should_auto_restart(phase(), is_restarting()) {
+            return;
+        }
+        if !should_restart_on_exit(generation, current_core_generation()) {
+            log::info!("Stale core exit (generation {generation}), a newer core is running");
+            return;
+        }
+        // 频繁退出（启动后很快就挂）时按次数退避，避免和别的重启路径互相打断形成
+        // 每秒几十次的重启风暴（2026-12-15 实测 4 分钟重启 1 万次）。
+        let fast = record_core_exit(core_uptime_secs()).await;
+        if fast >= MAX_FAST_EXITS {
+            log::error!(
+                "Core exited quickly {fast} times in a row; giving up auto-restart, restart the core manually"
+            );
+            use tauri_plugin_notification::NotificationExt as _;
+            let _ = app_for_monitor
+                .notification()
+                .builder()
+                .title("内核反复启动失败")
+                .body("已停止自动重启。请在设置 → 内核里点「重启内核」，或检查内核配置。")
+                .show();
+            return;
+        }
+        let backoff = restart_backoff(fast);
+        if fast > 1 {
+            log::warn!(
+                "Core exited quickly {fast} times in a row, waiting {backoff:?} before restart"
+            );
+        }
+        tokio::time::sleep(backoff).await;
+        // 等待期间可能有别的重启/停止已经接管，再确认一次
+        if !should_auto_restart(phase(), is_restarting())
+            || !should_restart_on_exit(generation, current_core_generation())
+        {
             return;
         }
         log::info!("Try Restart Core after unexpected exit");
@@ -1411,8 +1504,9 @@ async fn stop_core_internal(
         let _ = (app, force);
     }
 
+    let stopped_pid = current_child_pid();
     stop_core_process_and_streams().await;
-    cleanup_stopped_core_resources(data_dir).await;
+    cleanup_stopped_core_resources(data_dir, stopped_pid).await;
     Ok(())
 }
 
@@ -1434,8 +1528,8 @@ async fn stop_core_process_and_streams() {
     crate::mihomo_api::stop(crate::mihomo_api::StreamKind::Memory);
 }
 
-async fn cleanup_stopped_core_resources(data_dir: &Path) {
-    stop_pid_file_core(data_dir).await;
+async fn cleanup_stopped_core_resources(data_dir: &Path, stopped_pid: Option<u32>) {
+    stop_pid_file_core(data_dir, stopped_pid).await;
     crate::core_process::cleanup_socket_file(data_dir).await;
 }
 
@@ -1467,7 +1561,7 @@ pub async fn stop_core_for_exit(app: tauri::AppHandle) -> Result<(), String> {
         )
         .await;
     }
-    cleanup_stopped_core_resources(&data_dir).await;
+    cleanup_stopped_core_resources(&data_dir, None).await;
     Ok(())
 }
 
@@ -1651,6 +1745,35 @@ fn append_safe_path(existing: &str, new_path: &str, is_windows: bool) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_latest_generation_restarts() {
+        assert!(should_restart_on_exit(5, 5));
+        assert!(!should_restart_on_exit(4, 5));
+        assert!(!should_restart_on_exit(1, 5));
+    }
+
+    #[test]
+    fn restart_backoff_grows_and_caps() {
+        assert_eq!(restart_backoff(0), Duration::from_millis(300));
+        assert_eq!(restart_backoff(1), Duration::from_millis(300));
+        assert_eq!(restart_backoff(2), Duration::from_millis(600));
+        assert_eq!(restart_backoff(3), Duration::from_millis(1200));
+        assert_eq!(restart_backoff(9), Duration::from_secs(30));
+        assert_eq!(restart_backoff(100), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn pid_file_core_only_killed_when_it_is_the_one_we_stopped() {
+        // 没有记录（app 刚起来接管残留下）→ 按 pid 文件杀
+        assert!(should_kill_pid_file_core(1234, None, true));
+        // 文件里的 pid 就是本次停掉的 → 杀
+        assert!(should_kill_pid_file_core(1234, Some(1234), true));
+        // 文件里是别的重启刚写进去的新内核 → 不能杀
+        assert!(!should_kill_pid_file_core(5678, Some(1234), true));
+        // 进程已经没了 → 不用杀
+        assert!(!should_kill_pid_file_core(1234, Some(1234), false));
+    }
 
     #[test]
     fn detects_tun_permission_error_in_any_case() {
