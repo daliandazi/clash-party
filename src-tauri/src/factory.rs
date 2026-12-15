@@ -201,6 +201,53 @@ fn ensure_tailscale_tun_exclude(profile: &mut Value) {
     }
 }
 
+/// Tailscale 用的域名后缀。内核自己的 DNS（DoH doh.pub / alidns）查 `*.ts.net` 会拿到
+/// NXDOMAIN（公网没有这条记录，只有 MagicDNS 100.100.100.100 知道），于是按域名访问
+/// Tailscale 上的服务会解析失败、请求被丢到「漏网之鱼」走代理，结果打不开。
+const TAILSCALE_DOMAIN_SUFFIXES: [&str; 2] = ["ts.net", "tailscale.com"];
+
+/// 让 `*.ts.net` 直连并用系统 DNS 解析：
+/// 1. DNS 的 `nameserver-policy` 把这两个后缀交给 `system`（macOS 的系统解析会问 MagicDNS）；
+/// 2. 规则表最前面加 `DOMAIN-SUFFIX,ts.net,🎯 全球直连,no-resolve`，
+///    域名规则匹配在解析之前，所以一定会走直连、不依赖内核能不能解析。
+fn ensure_tailscale_dns_routing(profile: &mut Value) {
+    // DNS：nameserver-policy（关掉 DNS 覆写时整块 dns 已被移除，跳过）
+    if let Some(dns) = profile.get_mut("dns").and_then(|d| d.as_object_mut()) {
+        let policy = dns
+            .entry("nameserver-policy")
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if !policy.is_object() {
+            *policy = Value::Object(serde_json::Map::new());
+        }
+        if let Some(map) = policy.as_object_mut() {
+            for suffix in TAILSCALE_DOMAIN_SUFFIXES {
+                let key = format!("+.{suffix}");
+                let present = map.keys().any(|k| k.eq_ignore_ascii_case(&key));
+                if !present {
+                    map.insert(key, Value::String("system".into()));
+                }
+            }
+        }
+    }
+
+    // 规则：放进最前面，no-resolve 表示只看域名、不做解析
+    let Some(rules) = profile.get_mut("rules").and_then(|r| r.as_array_mut()) else {
+        return;
+    };
+    let mut prefix: Vec<Value> = Vec::new();
+    for suffix in TAILSCALE_DOMAIN_SUFFIXES {
+        let rule = format!("DOMAIN-SUFFIX,{suffix},🎯 全球直连,no-resolve");
+        let exists = rules.iter().any(|r| r.as_str() == Some(rule.as_str()));
+        if !exists {
+            prefix.push(Value::String(rule));
+        }
+    }
+    if !prefix.is_empty() {
+        prefix.append(rules);
+        *rules = prefix;
+    }
+}
+
 /// 智能覆写启用且 TUN 开启时，把代理服务器 IP 加入 route-exclude-address。
 /// 返回本次新增的 CIDR 列表（对照 `ensureSmartProxyServerTunExclude`）。
 fn ensure_smart_proxy_server_tun_exclude(profile: &mut Value, enabled: bool) -> Vec<String> {
@@ -874,6 +921,7 @@ pub async fn generate_profile_impl<R: Runtime>(
     clean_dns_hijack_and_lan_allowed_ips(&mut profile, control_dns);
 
     ensure_tailscale_tun_exclude(&mut profile);
+    ensure_tailscale_dns_routing(&mut profile);
 
     let added = ensure_smart_proxy_server_tun_exclude(&mut profile, !smart_ids.is_empty());
     if !added.is_empty() {
@@ -1148,6 +1196,57 @@ mod tests {
         assert_eq!(ip_version("::1"), Some(6));
         assert_eq!(ip_version("[::1]"), Some(6));
         assert_eq!(ip_version("example.com"), None);
+    }
+
+    #[test]
+    fn tailscale_domains_go_direct_with_system_dns() {
+        let mut profile = json!({
+            "dns": {"nameserver-policy": {"+.google.com": "https://8.8.8.8/dns-query"}},
+            "rules": ["DOMAIN-SUFFIX,acl4.ssr,🎯 全球直连", "IP-CIDR,100.64.0.0/10,🎯 全球直连,no-resolve"]
+        });
+        ensure_tailscale_dns_routing(&mut profile);
+        let policy = profile["dns"]["nameserver-policy"].as_object().unwrap();
+        assert_eq!(
+            policy.get("+.ts.net").and_then(|v| v.as_str()),
+            Some("system")
+        );
+        assert_eq!(
+            policy.get("+.tailscale.com").and_then(|v| v.as_str()),
+            Some("system")
+        );
+        // 用户自己的策略不丢
+        assert_eq!(
+            policy.get("+.google.com").and_then(|v| v.as_str()),
+            Some("https://8.8.8.8/dns-query")
+        );
+        let rules: Vec<_> = profile["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r.as_str())
+            .collect();
+        assert_eq!(rules[0], "DOMAIN-SUFFIX,ts.net,🎯 全球直连,no-resolve");
+        assert_eq!(
+            rules[1],
+            "DOMAIN-SUFFIX,tailscale.com,🎯 全球直连,no-resolve"
+        );
+        assert!(rules.contains(&"DOMAIN-SUFFIX,acl4.ssr,🎯 全球直连"));
+        // 重复调用不会重复插入
+        ensure_tailscale_dns_routing(&mut profile);
+        assert_eq!(profile["rules"].as_array().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn tailscale_dns_routing_tolerates_missing_dns_block() {
+        // 关掉 DNS 覆写时没有 dns 块：只补规则，不报错
+        let mut profile = json!({"rules": []});
+        ensure_tailscale_dns_routing(&mut profile);
+        assert_eq!(
+            profile["rules"].as_array().unwrap().len(),
+            2,
+            "规则仍要插入"
+        );
+        assert!(profile.get("dns").is_none(), "不能凭空造出 dns 块");
     }
 
     #[test]
