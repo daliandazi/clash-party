@@ -168,84 +168,9 @@ fn clean_dns_hijack_and_lan_allowed_ips(profile: &mut Value, control_dns: bool) 
     }
 }
 
-/// Tailscale 的地址段（CGNAT 100.64.0.0/10 + Tailscale 的 IPv6 ULA）。
-const TAILSCALE_ROUTE_EXCLUDES: [&str; 2] = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"];
-
-/// TUN 开启时把 Tailscale 地址段排除出 TUN 路由，否则 TUN 拆分出的更细路由（100.64/11 等）
-/// 会盖过 Tailscale 自己的 100.64/10，发往 tailnet 机器的包进了 TUN、从物理网卡直连出去，
-/// 结果丢包或很慢（远程 SSH 打字卡）。只在生成运行时配置时加，不改用户在设置里填的列表。
-fn ensure_tailscale_tun_exclude(profile: &mut Value) {
-    let Some(tun) = profile.get_mut("tun").and_then(|t| t.as_object_mut()) else {
-        return;
-    };
-    if tun.get("enable").and_then(|v| v.as_bool()) != Some(true) {
-        return;
-    }
-    let list = tun
-        .entry("route-exclude-address")
-        .or_insert_with(|| Value::Array(Vec::new()));
-    if !list.is_array() {
-        *list = Value::Array(Vec::new());
-    }
-    let Some(arr) = list.as_array_mut() else {
-        return;
-    };
-    for cidr in TAILSCALE_ROUTE_EXCLUDES {
-        let present = arr
-            .iter()
-            .filter_map(|v| v.as_str())
-            .any(|s| s.trim().eq_ignore_ascii_case(cidr));
-        if !present {
-            arr.push(Value::String(cidr.to_string()));
-        }
-    }
-}
-
-/// Tailscale 用的域名后缀。内核自己的 DNS（DoH doh.pub / alidns）查 `*.ts.net` 会拿到
-/// NXDOMAIN（公网没有这条记录，只有 MagicDNS 100.100.100.100 知道），于是按域名访问
-/// Tailscale 上的服务会解析失败、请求被丢到「漏网之鱼」走代理，结果打不开。
-const TAILSCALE_DOMAIN_SUFFIXES: [&str; 2] = ["ts.net", "tailscale.com"];
-
-/// 让 `*.ts.net` 直连并用系统 DNS 解析：
-/// 1. DNS 的 `nameserver-policy` 把这两个后缀交给 `system`（macOS 的系统解析会问 MagicDNS）；
-/// 2. 规则表最前面加 `DOMAIN-SUFFIX,ts.net,🎯 全球直连,no-resolve`，
-///    域名规则匹配在解析之前，所以一定会走直连、不依赖内核能不能解析。
-fn ensure_tailscale_dns_routing(profile: &mut Value) {
-    // DNS：nameserver-policy（关掉 DNS 覆写时整块 dns 已被移除，跳过）
-    if let Some(dns) = profile.get_mut("dns").and_then(|d| d.as_object_mut()) {
-        let policy = dns
-            .entry("nameserver-policy")
-            .or_insert_with(|| Value::Object(serde_json::Map::new()));
-        if !policy.is_object() {
-            *policy = Value::Object(serde_json::Map::new());
-        }
-        if let Some(map) = policy.as_object_mut() {
-            for suffix in TAILSCALE_DOMAIN_SUFFIXES {
-                let key = format!("+.{suffix}");
-                let present = map.keys().any(|k| k.eq_ignore_ascii_case(&key));
-                if !present {
-                    map.insert(key, Value::String("system".into()));
-                }
-            }
-        }
-    }
-
-    // 规则：放进最前面，no-resolve 表示只看域名、不做解析
-    let Some(rules) = profile.get_mut("rules").and_then(|r| r.as_array_mut()) else {
-        return;
-    };
-    let mut prefix: Vec<Value> = Vec::new();
-    for suffix in TAILSCALE_DOMAIN_SUFFIXES {
-        let rule = format!("DOMAIN-SUFFIX,{suffix},🎯 全球直连,no-resolve");
-        let exists = rules.iter().any(|r| r.as_str() == Some(rule.as_str()));
-        if !exists {
-            prefix.push(Value::String(rule));
-        }
-    }
-    if !prefix.is_empty() {
-        prefix.append(rules);
-        *rules = prefix;
-    }
+#[cfg(test)]
+fn apply_builtin_routes(profile: &mut Value) {
+    crate::routing::apply(profile, &Value::Null).unwrap();
 }
 
 /// 智能覆写启用且 TUN 开启时，把代理服务器 IP 加入 route-exclude-address。
@@ -920,8 +845,7 @@ pub async fn generate_profile_impl<R: Runtime>(
     // 并删除空的 lan-allowed-ips（对照 TS 的 truthiness / `?.length` 语义）。
     clean_dns_hijack_and_lan_allowed_ips(&mut profile, control_dns);
 
-    ensure_tailscale_tun_exclude(&mut profile);
-    ensure_tailscale_dns_routing(&mut profile);
+    crate::routing::apply(&mut profile, &app_config["sysProxy"]["routing"])?;
 
     let added = ensure_smart_proxy_server_tun_exclude(&mut profile, !smart_ids.is_empty());
     if !added.is_empty() {
@@ -1204,7 +1128,7 @@ mod tests {
             "dns": {"nameserver-policy": {"+.google.com": "https://8.8.8.8/dns-query"}},
             "rules": ["DOMAIN-SUFFIX,acl4.ssr,🎯 全球直连", "IP-CIDR,100.64.0.0/10,🎯 全球直连,no-resolve"]
         });
-        ensure_tailscale_dns_routing(&mut profile);
+        apply_builtin_routes(&mut profile);
         let policy = profile["dns"]["nameserver-policy"].as_object().unwrap();
         assert_eq!(
             policy.get("+.ts.net").and_then(|v| v.as_str()),
@@ -1225,25 +1149,23 @@ mod tests {
             .iter()
             .filter_map(|r| r.as_str())
             .collect();
-        assert_eq!(rules[0], "DOMAIN-SUFFIX,ts.net,🎯 全球直连,no-resolve");
-        assert_eq!(
-            rules[1],
-            "DOMAIN-SUFFIX,tailscale.com,🎯 全球直连,no-resolve"
-        );
+        assert!(rules[..4].contains(&"DOMAIN-SUFFIX,ts.net,DIRECT"));
+        assert!(rules[..4].contains(&"DOMAIN-SUFFIX,tailscale.com,DIRECT"));
         assert!(rules.contains(&"DOMAIN-SUFFIX,acl4.ssr,🎯 全球直连"));
         // 重复调用不会重复插入
-        ensure_tailscale_dns_routing(&mut profile);
-        assert_eq!(profile["rules"].as_array().unwrap().len(), 4);
+        let once = profile.clone();
+        apply_builtin_routes(&mut profile);
+        assert_eq!(once, profile);
     }
 
     #[test]
     fn tailscale_dns_routing_tolerates_missing_dns_block() {
         // 关掉 DNS 覆写时没有 dns 块：只补规则，不报错
         let mut profile = json!({"rules": []});
-        ensure_tailscale_dns_routing(&mut profile);
+        apply_builtin_routes(&mut profile);
         assert_eq!(
             profile["rules"].as_array().unwrap().len(),
-            2,
+            4,
             "规则仍要插入"
         );
         assert!(profile.get("dns").is_none(), "不能凭空造出 dns 块");
@@ -1252,13 +1174,12 @@ mod tests {
     #[test]
     fn tailscale_ranges_excluded_only_when_tun_on() {
         let mut on = json!({"tun": {"enable": true, "route-exclude-address": ["100.100.6.0/16"]}});
-        ensure_tailscale_tun_exclude(&mut on);
+        apply_builtin_routes(&mut on);
         assert_eq!(
             on["tun"]["route-exclude-address"],
-            json!(["100.100.6.0/16", "100.64.0.0/10", "fd7a:115c:a1e0::/48"])
+            json!(["100.64.0.0/10", "fd7a:115c:a1e0::/48", "100.100.6.0/16"])
         );
-        // 重复调用不会重复添加
-        ensure_tailscale_tun_exclude(&mut on);
+        apply_builtin_routes(&mut on);
         assert_eq!(
             on["tun"]["route-exclude-address"]
                 .as_array()
@@ -1267,14 +1188,14 @@ mod tests {
         );
         // 没有列表时补上
         let mut bare = json!({"tun": {"enable": true}});
-        ensure_tailscale_tun_exclude(&mut bare);
+        apply_builtin_routes(&mut bare);
         assert_eq!(
             bare["tun"]["route-exclude-address"],
             json!(["100.64.0.0/10", "fd7a:115c:a1e0::/48"])
         );
         // TUN 关闭时不动
         let mut off = json!({"tun": {"enable": false, "route-exclude-address": []}});
-        ensure_tailscale_tun_exclude(&mut off);
+        apply_builtin_routes(&mut off);
         assert_eq!(off["tun"]["route-exclude-address"], json!([]));
     }
 

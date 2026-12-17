@@ -39,6 +39,7 @@ mod plugin;
 mod popover;
 mod port_fallback;
 mod profile_updater;
+mod routing;
 mod runtime_health;
 mod shortcut;
 mod ssid;
@@ -143,6 +144,7 @@ pub fn run() {
             sysproxy::trigger_sys_proxy_checked,
             config::app::get_app_config,
             config::app::patch_app_config,
+            routing::routing_preview,
             config::mihomo::get_controled_mihomo_config,
             config::mihomo::patch_controled_mihomo_config,
             config::mihomo::set_controled_mihomo_ports,

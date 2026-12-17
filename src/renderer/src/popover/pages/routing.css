@@ -1,0 +1,56 @@
+.routing {
+  padding: 10px 14px 24px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.routing textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 76px;
+  border: 1px solid #8884;
+  border-radius: 12px;
+  background: #8881;
+  color: inherit;
+  font: inherit;
+  padding: 10px;
+  resize: vertical;
+}
+.routing section,
+.routing details {
+  margin-top: 18px;
+}
+.routing p {
+  opacity: 0.72;
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 4px 0 8px;
+}
+.routing button {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  padding: 11px;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px solid #8882;
+}
+.routing button:hover {
+  background: #8882;
+}
+.routing small {
+  white-space: nowrap;
+  opacity: 0.6;
+}
+.routing .route-editor {
+  padding: 12px;
+  margin-top: 8px;
+}
+.routing .route-editor button,
+.routing details button {
+  color: #1685ef;
+}
+.routing [role='alert'] {
+  color: #f44;
+  opacity: 1;
+}

@@ -12,6 +12,7 @@ export interface ConnectionRow {
   start: number
   /** 展示用主机：metadata.host，没有则回退到 destinationIP:port。 */
   host: string
+  target: string
   /** 进程名。 */
   process: string
   /** 链路的最后一个节点。 */
@@ -71,6 +72,7 @@ function toRowImpl(conn: IMihomoConnectionDetail): ConnectionRow {
     id: conn.id,
     start: Number.isFinite(started) ? started : 0,
     host: hostOf(conn.metadata),
+    target: conn.metadata.host || conn.metadata.destinationIP || '',
     process: conn.metadata.process || '',
     chain: lastOf(conn.chains),
     rule: conn.rule || '',

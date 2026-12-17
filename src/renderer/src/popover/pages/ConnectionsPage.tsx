@@ -9,7 +9,7 @@ import { useStreamSubscription } from '@renderer/hooks/use-stream-subscription'
 import { on as ipcOn, removeListener as ipcRemoveListener } from '@renderer/utils/bridge'
 import { mihomoCloseAllConnections, mihomoCloseConnection } from '@renderer/utils/ipc'
 import { Empty, SearchBox } from '../components/ui'
-import { SubPage } from '../nav'
+import { SubPage, usePopoverNav } from '../nav'
 import { formatSpeed } from '../logic/format'
 import { buildRows, filterConnections, sortByStartDesc, withSpeeds } from '../logic/connections'
 import type { ConnectionRow } from '../logic/connections'
@@ -23,6 +23,7 @@ const ConnectionRowView = memo(function ConnectionRowView({
   row: ConnectionRow
   onClose: (id: string) => void
 }) {
+  const { push } = usePopoverNav()
   return (
     <div
       style={{
@@ -41,6 +42,17 @@ const ConnectionRowView = memo(function ConnectionRowView({
           {formatSpeed(row.downloadSpeed)}
         </span>
       </span>
+      {row.target && (
+        <button
+          className="link-btn"
+          onClick={() => {
+            sessionStorage.setItem('routingTarget', row.target)
+            push('routing')
+          }}
+        >
+          分流
+        </button>
+      )}
       <button className="link-btn danger" onClick={() => onClose(row.id)} aria-label="关闭连接">
         ✕
       </button>

@@ -244,7 +244,9 @@ interface IMihomoProxyProvider {
   vehicleType: string
 }
 
+type RoutingMode = 'bypass' | 'direct' | 'proxy' | 'off'
 interface ISysProxyConfig {
+  routing?: Record<string, RoutingMode>
   enable: boolean
   host?: string
   mode?: SysProxyMode

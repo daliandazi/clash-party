@@ -62,6 +62,7 @@ ed25519-dalek = { version = "2", features = ["pkcs8"] }
 uuid = { version = "1", features = ["v4"] }
 keyring = "3"
 url = "2"
+ipnet = "2"
 # vault：XChaCha20-Poly1305 加密（key 存 keychain，文件 CPV1 格式）
 chacha20poly1305 = "0.11"
 # L3 part D：读取 macOS .app 的 Info.plist（getAppName）

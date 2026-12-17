@@ -371,11 +371,12 @@ async fn enable_sys_proxy(data_dir: &Path, helper_timeout: Option<Duration>) -> 
     let (config, mihomo) = load_config(data_dir);
     let proxy_host = proxy_host(&config);
     let port = mihomo.mixed_port();
-    let bypass = config
+    let mut bypass = config
         .sys_proxy
         .bypass
         .clone()
         .unwrap_or_else(default_bypass);
+    crate::routing::bypass(&mut bypass, &config.sys_proxy.routing);
     let formatted_bypass = format_bypass(&bypass, cfg!(target_os = "windows"));
     let mode = config.sys_proxy_mode();
 

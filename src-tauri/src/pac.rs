@@ -91,7 +91,7 @@ pub async fn start(data_dir: &Path) -> Result<(), String> {
     let (listener, port) = bind_available(10000, &host).await?;
 
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-    let script_for_srv = script.clone();
+    let script_for_srv = crate::routing::pac(script, &config.sys_proxy.routing);
     tokio::spawn(async move {
         loop {
             tokio::select! {

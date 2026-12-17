@@ -24,6 +24,7 @@ pub struct SysProxyConfig {
     pub mode: Option<String>,
     pub bypass: Option<Vec<String>>,
     pub pac_script: Option<String>,
+    pub routing: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -163,6 +164,8 @@ struct RawSysProxy {
     mode: Option<String>,
     bypass: Option<Vec<String>>,
     pac_script: Option<String>,
+    #[serde(default)]
+    routing: serde_json::Value,
 }
 
 #[derive(Deserialize, Default)]
@@ -182,6 +185,7 @@ impl From<RawAppConfig> for AppConfig {
                 mode: raw.sys_proxy.mode,
                 bypass: raw.sys_proxy.bypass,
                 pac_script: raw.sys_proxy.pac_script,
+                routing: raw.sys_proxy.routing,
             },
             disable_tray: raw.disable_tray,
             use_dock_icon: raw.use_dock_icon,

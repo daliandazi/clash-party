@@ -39,6 +39,9 @@ const SettingsTab: React.FC = () => {
     <>
       <h1 className="title">设置</h1>
 
+      <div className="card">
+        <Cell glyph="rule" color="#007aff" title="分流 · 域名与 IP" onClick={sub('routing')} />
+      </div>
       <div className="group-title">网络</div>
       <div className="card">
         <Cell

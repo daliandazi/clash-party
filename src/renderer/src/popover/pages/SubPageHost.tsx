@@ -25,6 +25,7 @@ const PAGES: Record<SubPageId, React.LazyExoticComponent<React.FC>> = {
   tun: lazy(() => import('./TunPage')),
   dns: lazy(() => import('./DnsPage')),
   sniffer: lazy(() => import('./SnifferPage')),
+  routing: lazy(() => import('./RoutingPage')),
   appicon: lazy(() => import('./AppIconPage'))
 }
 

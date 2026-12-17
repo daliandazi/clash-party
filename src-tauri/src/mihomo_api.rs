@@ -398,7 +398,11 @@ async fn http_request(
 }
 
 /// 常规请求（15s 超时）。
-async fn http(method: &str, path_and_query: &str, body: Option<Value>) -> Result<Value, String> {
+pub(crate) async fn http(
+    method: &str,
+    path_and_query: &str,
+    body: Option<Value>,
+) -> Result<Value, String> {
     http_rt(method, path_and_query, body, HTTP_TIMEOUT).await
 }
 
@@ -2164,7 +2168,14 @@ mod real_core_tests {
             sock = sock_path.display()
         );
         let config_path = dir.path().join("config.yaml");
-        tokio::fs::write(&config_path, config)
+        let mut profile: Value = serde_yaml_ng::from_str(&config).unwrap();
+        profile["dns"] = serde_json::json!({"enable":false});
+        crate::routing::apply(
+            &mut profile,
+            &serde_json::json!({"route.example":"proxy","lan.example":"bypass"}),
+        )
+        .unwrap();
+        tokio::fs::write(&config_path, serde_yaml_ng::to_string(&profile).unwrap())
             .await
             .expect("write config");
 
@@ -2196,6 +2207,21 @@ mod real_core_tests {
             Some("v1.19.33")
         );
 
+        // 读取真实内核解析后的规则，不能只检查生成的配置文本。
+        let loaded = mihomo_rules().await.unwrap();
+        let rules = loaded["rules"].as_array().unwrap();
+        for (domain, dest) in [
+            ("route.example", "select-group"),
+            ("lan.example", "DIRECT"),
+            ("ts.net", "DIRECT"),
+        ] {
+            assert!(
+                rules
+                    .iter()
+                    .any(|r| r["payload"] == domain && r["proxy"] == dest),
+                "{rules:?}"
+            );
+        }
         // 2) proxies 形状：含 GLOBAL 与普通节点 / 组
         let proxies = mihomo_proxies().await.expect("proxies");
         let map = proxies.get("proxies").expect("proxies field");
